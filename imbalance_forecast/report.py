@@ -94,8 +94,9 @@ def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: 
         p_up = 1 - h["p_imb_lt_dam"]
         spk = h["p_spike_up"] if "p_spike_up" in h.columns else pd.Series(np.nan, index=h.index)
         lab = {i: direction_label(p) if pd.notna(p) else ("", "") for i, p in p_up.items()}
-        allow_short = cfg.stage not in ("pre_dam", "isp1")  # επόμενη μέρα: όχι short
-        sug = {i: suggestion(p, None if pd.isna(spk[i]) else bool(spk[i] >= 0.05), allow_short) for i, p in p_up.items()}
+        # όριο σπάικ για «Μείωσε»: 15% στη βαθμονομημένη πιθανότητα (backtest 2026: ίδιο ή καλύτερο P&L από το
+        # παλιό 5% στη μη βαθμονομημένη). Το short με αυτό το φίλτρο απέδωσε θετικά και στις προβλέψεις επόμενης μέρας.
+        sug = {i: suggestion(p, None if pd.isna(spk[i]) else bool(spk[i] >= 0.15)) for i, p in p_up.items()}
         h["p_imb_lt_dam"] = [lab[i][0] for i in h.index]
         h["suggest"] = [sug[i][0] for i in h.index]
         bg.update({("p_imb_lt_dam", i): lab[i][1] for i in h.index})
@@ -134,9 +135,10 @@ def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: 
 <br>«Imbalance vs DAM»: ↑ = πιθανότερα πάνω από τη DAM (σύστημα κοντό), ↓ = κάτω (σύστημα μακρύ), με την πιθανότητα
 αυτής της κατεύθυνσης· «αβέβαιο» όταν είναι μεταξύ 40% και 60%. Οι πιθανότητες είναι βαθμονομημένες στις τελευταίες 56 ημέρες.
 <br>«Προτεινόμενη ενέργεια (προμηθευτής)»: ▲ Συμπλήρωσε = αγορά λίγο παραπάνω από την πρόβλεψη φορτίου (↑ ≥ 60%)·
-▼ Μείωσε = λίγο λιγότερο (↓ ≥ 60% και κίνδυνος σπάικ &lt; 5%· μόνο για την ίδια μέρα, ISP2/ISP3 — στις προβλέψεις επόμενης μέρας
-το short δεν απέδωσε στο backtest)· ■ Ουδέτερα = αγορά ακριβώς της πρόβλεψης φορτίου.
-Κανόνας από το backtest 2026 (IDA2 μετά το ISP1: +251 χιλ. € ανά 1 MWh/15', χειρότερος μήνας −7 χιλ. €)· μέγεθος διόρθωσης έως 5–10% του φορτίου.
+▼ Μείωσε = λίγο λιγότερο (↓ ≥ 60% και πιθανότητα σπάικ &lt; 15%)· ■ Ουδέτερα = αγορά ακριβώς της πρόβλεψης φορτίου.
+Η πιθανότητα σπάικ (imbalance &gt; DAM + 100) είναι βαθμονομημένη στις τελευταίες 56 ημέρες: «15%» ≈ 15 στις 100.
+Τα υψηλά ποσοστά ↓ είναι κατά κανόνα 5–15 μονάδες αισιόδοξα (π.χ. «↓ 85%» ≈ 70–75% στην πράξη)· τα ↑ ανταποκρίνονται καλύτερα.
+Κανόνας από το backtest 2026 (IDA2 μετά το ISP1: +253 χιλ. € ανά 1 MWh/15')· μέγεθος διόρθωσης έως 5–10% του φορτίου.
 {act_note}</p>
 <ul style="color:#555;margin:2px 0">{notes_html}</ul>
 </div>"""

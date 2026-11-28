@@ -158,8 +158,8 @@ def suggestion(p_up: float, spike_risk: bool | None, allow_short: bool = True) -
     if p_up >= 0.6:
         return "▲ Συμπλήρωσε (long)", "#ffe1d6"
     if p_up <= 0.4:
-        if not allow_short:  # επόμενη μέρα: το short δεν απέδωσε στο backtest (υψηλά ↓ υπερεκτιμημένα, P&L ≤ 0)
-            return "■ Ουδέτερα (όχι short επόμενης μέρας)", "#f2f2f2"
+        if not allow_short:
+            return "■ Ουδέτερα", "#f2f2f2"
         if spike_risk is False:
             return "▼ Μείωσε (short)", "#dbe9ff"
         return "■ Ουδέτερα (κίνδυνος σπάικ)", "#f2f2f2"
