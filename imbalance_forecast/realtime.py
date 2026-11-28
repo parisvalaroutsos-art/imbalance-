@@ -1,4 +1,4 @@
-"""Στάδιο πραγματικού χρόνου: πρόβλεψη imbalance για τις επόμενες 3 ώρες, με ό,τι έχει ήδη συμβεί.
+"""Στάδιο πραγματικού χρόνου: πρόβλεψη imbalance για τις επόμενες 4 ώρες, με ό,τι έχει ήδη συμβεί.
 
 Στη χρονική στιγμή τ (αρχή 15λέπτου, ώρα CET) είναι γνωστά:
   * η πραγματική παραγωγή ENTSO-E έως τ - lag (≈30-60'), άρα και «πώς πήγε το σύστημα» στα τελευταία 15λεπτα
@@ -15,7 +15,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostin
 
 from .nowcast import GBM, TZ, build_frame, direction_label, isp_prices, suggestion
 
-H = 12  # ορίζοντες (15λεπτα)
+H = 16  # ορίζοντες (15λεπτα): 4 ώρες (ώρα Ελλάδας = CET+1, ώστε να καλύπτεται και η επόμενη ώρα στην Ελλάδα)
 FEATURES = ["k", "dist", "hour_t", "qh_t", "dam_t", "ida_m_dam_t", "isp_stab_t", "isp_act_t", "isp_ctrl_t",
             "isp_res_sched_t", "dev_n_s", "res_dev_n_s", "dev_r4_s", "dev_s", "bess_s", "dam_s", "dam_t_m_s"]
 
@@ -184,7 +184,7 @@ def to_html(out: pd.DataFrame, last_s, trained) -> str:
                   "ISP Price Up / Down (μέσο)", "Προτεινόμενη ενέργεια (προμηθευτής)"])
     ls = pd.Timestamp(last_s).tz_convert(TZ)
     return f"""<div style="font-family:Arial,sans-serif;font-size:13px">
-<h3 style="margin:0 0 4px">Πρόβλεψη imbalance πραγματικού χρόνου — επόμενες 3 ώρες</h3>
+<h3 style="margin:0 0 4px">Πρόβλεψη imbalance πραγματικού χρόνου — επόμενες 4 ώρες (ώρες CET· ώρα Ελλάδας = CET + 1)</h3>
 <p style="margin:0 0 8px;color:#555">Με την πραγματική παραγωγή ENTSO-E έως {ls:%d/%m %H:%M}–{ls + pd.Timedelta(minutes=15):%H:%M} CET
 («πώς πήγε το σύστημα» στα τελευταία 15λεπτα) και το τελευταίο δημοσιευμένο ISP/IDA. Μοντέλο εκπαιδευμένο με imbalance
 έως {pd.Timestamp(trained).tz_convert(TZ):%d/%m/%Y}.</p>

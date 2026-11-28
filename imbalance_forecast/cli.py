@@ -123,9 +123,9 @@ def main(argv=None):
     nc.add_argument("--csv", default=None)
     nc.add_argument("--fetch", action="store_true", help="πρώτα ενημέρωση ENTSO-E, ISP και IDA για την ημέρα")
     nc.add_argument("--realtime", action="store_true",
-                    help="στην αρχή της αναφοράς και πρόβλεψη πραγματικού χρόνου για τις επόμενες 3 ώρες")
+                    help="στην αρχή της αναφοράς και πρόβλεψη πραγματικού χρόνου για τις επόμενες 4 ώρες")
 
-    rt = sub.add_parser("realtime", help="πρόβλεψη πραγματικού χρόνου για τις επόμενες 3 ώρες")
+    rt = sub.add_parser("realtime", help="πρόβλεψη πραγματικού χρόνου για τις επόμενες 4 ώρες")
     rt.add_argument("--lag", type=int, default=30, help="καθυστέρηση ENTSO-E σε λεπτά")
     rt.add_argument("--html", default=None)
     rt.add_argument("--csv", default=None)
