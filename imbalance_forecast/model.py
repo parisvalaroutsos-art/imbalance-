@@ -40,6 +40,7 @@ class ImbalanceModel:
         self.clf = None
         self.clf_iso = None  # βαθμονόμηση πιθανότητας κατεύθυνσης (isotonic)
         self.clf_up = None
+        self.clf_up_iso = None
         self.cal_lo = 0.0  # διεύρυνση κάτω άκρου (conformal), στη μονάδα του στόχου
         self.cal_hi = 0.0
         self.stab_clf = None
@@ -118,7 +119,23 @@ class ImbalanceModel:
         up = (d["spread"] > self.cfg.spike_up).astype(int)  # ανοδικό «σπάικ» imbalance
         if up.nunique() == 2:
             self.clf_up = HistGradientBoostingClassifier(**self.cfg.gbm_params).fit(X[keep], up[keep])
+            self.clf_up_iso = self._iso_map(d, X, up, keep, self.cfg.spike_cal_days, 0.0, 0.95)
         return self
+
+    def _iso_map(self, d, X, target, keep, days, y_min, y_max):
+        """Isotonic «χάρτης διόρθωσης» πιθανότητας: ταξινομητής χωρίς τις τελευταίες `days` ημέρες, σύγκριση με το
+        τι έγινε σε αυτές. None αν δεν υπάρχουν αρκετά δεδομένα."""
+        if not days:
+            return None
+        dates = np.sort(d["date"].unique())
+        if len(dates) < days + self.cfg.min_train_days // 2:
+            return None
+        cal = d["date"].isin(dates[-days:]).to_numpy()
+        fit_rows = keep & ~cal
+        if target[fit_rows].nunique() < 2 or target[cal].nunique() < 2:
+            return None
+        m = HistGradientBoostingClassifier(**self.cfg.gbm_params).fit(X[fit_rows], target[fit_rows])
+        return IsotonicRegression(y_min=y_min, y_max=y_max, out_of_bounds="clip").fit(m.predict_proba(X[cal])[:, 1], target[cal])
 
     def _calibrate(self, d, X, y, y_w, keep) -> None:
         """Conformal βαθμονόμηση του εύρους (CQR): εκπαίδευση των άκρων χωρίς τις τελευταίες cal_days ημέρες,
@@ -190,7 +207,10 @@ class ImbalanceModel:
             p = self.clf_iso.predict(p)
         out["p_imb_gt_dam"] = p
         out["p_imb_lt_dam"] = 1 - p
-        out["p_spike_up"] = self.clf_up.predict_proba(X)[:, 1] if self.clf_up is not None else np.nan
+        ps = self.clf_up.predict_proba(X)[:, 1] if self.clf_up is not None else np.full(len(X), np.nan)
+        if self.clf_up_iso is not None:
+            ps = self.clf_up_iso.predict(ps)
+        out["p_spike_up"] = ps
         # σημειακή πρόβλεψη: DAM, ή το τρέχον κατώτατο όριο όταν η περικοπή είναι πιθανή
         point = pd.Series(dam, index=frame.index, dtype=float)
         if "ida_last" in frame:  # τελευταία γνωστή τιμή αγοράς

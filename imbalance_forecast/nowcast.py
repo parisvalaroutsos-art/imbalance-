@@ -148,7 +148,7 @@ def direction_label(p: float) -> tuple[str, str]:
     return f"αβέβαιο (πάνω {p:.0%} / κάτω {1 - p:.0%})", ""
 
 
-def suggestion(p_up: float, spike_risk: bool | None) -> tuple[str, str]:
+def suggestion(p_up: float, spike_risk: bool | None, allow_short: bool = True) -> tuple[str, str]:
     """Προτεινόμενη ενέργεια προμηθευτή (backtest 2026: συμπλήρωση όταν ↑ ≥ 60%, μείωση μόνο όταν ↓ ≥ 60% χωρίς κίνδυνο σπάικ).
 
     p_up = P(imbalance > DAM)· spike_risk = True αν ο κίνδυνος σπάικ δεν είναι χαμηλός (None = άγνωστος → δεν μειώνουμε).
@@ -158,6 +158,8 @@ def suggestion(p_up: float, spike_risk: bool | None) -> tuple[str, str]:
     if p_up >= 0.6:
         return "▲ Συμπλήρωσε (long)", "#ffe1d6"
     if p_up <= 0.4:
+        if not allow_short:  # επόμενη μέρα: το short δεν απέδωσε στο backtest (υψηλά ↓ υπερεκτιμημένα, P&L ≤ 0)
+            return "■ Ουδέτερα (όχι short επόμενης μέρας)", "#f2f2f2"
         if spike_risk is False:
             return "▼ Μείωσε (short)", "#dbe9ff"
         return "■ Ουδέτερα (κίνδυνος σπάικ)", "#f2f2f2"
