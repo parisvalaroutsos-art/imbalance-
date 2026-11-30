@@ -121,11 +121,11 @@ class ImbalanceModel:
         up = (d["spread"] > self.cfg.spike_up).astype(int)  # ανοδικό «spike» imbalance
         if up.nunique() == 2:
             self.clf_up = HistGradientBoostingClassifier(**self.cfg.gbm_params).fit(X[keep], up[keep])
-            self.clf_up_iso = self._iso_map(d, X, up, keep, self.cfg.spike_cal_days, 0.0, 0.95)
+            self.clf_up_iso = self._iso_map(d, X, up, keep, self.cfg.spike_cal_days, 0.0, 0.5)
         up2 = (d["spread"] > self.cfg.spike_up2).astype(int)  # ισχυρό spike
         if up2.nunique() == 2:
             self.clf_up2 = HistGradientBoostingClassifier(**self.cfg.gbm_params).fit(X[keep], up2[keep])
-            self.clf_up2_iso = self._iso_map(d, X, up2, keep, self.cfg.spike_cal_days, 0.0, 0.95)
+            self.clf_up2_iso = self._iso_map(d, X, up2, keep, self.cfg.spike_cal_days, 0.0, 0.25)
         return self
 
     def _iso_map(self, d, X, target, keep, days, y_min, y_max):
