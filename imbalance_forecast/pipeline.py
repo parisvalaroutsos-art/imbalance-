@@ -131,7 +131,7 @@ def stability_report(res: pd.DataFrame) -> pd.DataFrame | None:
 
 
 def spike_report(res: pd.DataFrame, spike_up: float = 100.0) -> pd.DataFrame | None:
-    """Βαθμονόμηση p_spike_up: πραγματική συχνότητα ανοδικού σπάικ ανά κλάση πιθανότητας."""
+    """Βαθμονόμηση p_spike_up: πραγματική συχνότητα ανοδικού spike ανά κλάση πιθανότητας."""
     if "p_spike_up" not in res or res["p_spike_up"].isna().all():
         return None
     r = res.dropna(subset=["spread", "p_spike_up"])

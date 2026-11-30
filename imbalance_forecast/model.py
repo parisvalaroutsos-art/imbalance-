@@ -41,6 +41,8 @@ class ImbalanceModel:
         self.clf_iso = None  # βαθμονόμηση πιθανότητας κατεύθυνσης (isotonic)
         self.clf_up = None
         self.clf_up_iso = None
+        self.clf_up2 = None
+        self.clf_up2_iso = None
         self.cal_lo = 0.0  # διεύρυνση κάτω άκρου (conformal), στη μονάδα του στόχου
         self.cal_hi = 0.0
         self.stab_clf = None
@@ -116,10 +118,14 @@ class ImbalanceModel:
         if sign.nunique() == 2:
             self.clf = HistGradientBoostingClassifier(**self.cfg.gbm_params).fit(X[keep], sign[keep])
             self._calibrate_prob(d, X, sign, keep)
-        up = (d["spread"] > self.cfg.spike_up).astype(int)  # ανοδικό «σπάικ» imbalance
+        up = (d["spread"] > self.cfg.spike_up).astype(int)  # ανοδικό «spike» imbalance
         if up.nunique() == 2:
             self.clf_up = HistGradientBoostingClassifier(**self.cfg.gbm_params).fit(X[keep], up[keep])
             self.clf_up_iso = self._iso_map(d, X, up, keep, self.cfg.spike_cal_days, 0.0, 0.95)
+        up2 = (d["spread"] > self.cfg.spike_up2).astype(int)  # ισχυρό spike
+        if up2.nunique() == 2:
+            self.clf_up2 = HistGradientBoostingClassifier(**self.cfg.gbm_params).fit(X[keep], up2[keep])
+            self.clf_up2_iso = self._iso_map(d, X, up2, keep, self.cfg.spike_cal_days, 0.0, 0.95)
         return self
 
     def _iso_map(self, d, X, target, keep, days, y_min, y_max):
@@ -211,6 +217,10 @@ class ImbalanceModel:
         if self.clf_up_iso is not None:
             ps = self.clf_up_iso.predict(ps)
         out["p_spike_up"] = ps
+        ps2 = self.clf_up2.predict_proba(X)[:, 1] if self.clf_up2 is not None else np.full(len(X), np.nan)
+        if self.clf_up2_iso is not None:
+            ps2 = self.clf_up2_iso.predict(ps2)
+        out["p_spike_up2"] = np.minimum(ps2, ps) if self.clf_up is not None else ps2  # P(>+250) ≤ P(>+100)
         # σημειακή πρόβλεψη: DAM, ή το τρέχον κατώτατο όριο όταν η περικοπή είναι πιθανή
         point = pd.Series(dam, index=frame.index, dtype=float)
         if "ida_last" in frame:  # τελευταία γνωστή τιμή αγοράς

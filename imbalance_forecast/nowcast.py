@@ -149,9 +149,9 @@ def direction_label(p: float) -> tuple[str, str]:
 
 
 def suggestion(p_up: float, spike_risk: bool | None, allow_short: bool = True) -> tuple[str, str]:
-    """Προτεινόμενη ενέργεια προμηθευτή (backtest 2026: συμπλήρωση όταν ↑ ≥ 60%, μείωση μόνο όταν ↓ ≥ 60% χωρίς κίνδυνο σπάικ).
+    """Προτεινόμενη ενέργεια προμηθευτή (backtest 2026: συμπλήρωση όταν ↑ ≥ 60%, μείωση μόνο όταν ↓ ≥ 60% χωρίς κίνδυνο spike).
 
-    p_up = P(imbalance > DAM)· spike_risk = True αν ο κίνδυνος σπάικ δεν είναι χαμηλός (None = άγνωστος → δεν μειώνουμε).
+    p_up = P(imbalance > DAM)· spike_risk = True αν ο κίνδυνος spike δεν είναι χαμηλός (None = άγνωστος → δεν μειώνουμε).
     """
     if pd.isna(p_up):
         return "", ""
@@ -162,7 +162,7 @@ def suggestion(p_up: float, spike_risk: bool | None, allow_short: bool = True) -
             return "■ Ουδέτερα", "#f2f2f2"
         if spike_risk is False:
             return "▼ Μείωσε (short)", "#dbe9ff"
-        return "■ Ουδέτερα (κίνδυνος σπάικ)", "#f2f2f2"
+        return "■ Ουδέτερα (κίνδυνος spike)", "#f2f2f2"
     return "■ Ουδέτερα", ""
 
 

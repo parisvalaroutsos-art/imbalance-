@@ -70,7 +70,7 @@ def _print_backtest(res, out, cfg):
         print(rep.round(3).to_string())
     sp = spike_report(res, cfg.spike_up)
     if sp is not None:
-        print("\nΑνοδικό σπάικ (imbalance > DAM + spike_up) ανά προβλεπόμενη πιθανότητα p_spike_up:")
+        print("\nΑνοδικό spike (imbalance > DAM + spike_up) ανά προβλεπόμενη πιθανότητα p_spike_up:")
         print(sp.round(3).to_string())
     print(f"\nΑποθηκεύτηκε: {Path(out).resolve()}")
 

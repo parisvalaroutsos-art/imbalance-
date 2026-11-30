@@ -89,9 +89,11 @@ class Config:
     point_curt_threshold: float = 0.4
     # "floor": τελευταία γνωστή τιμή (IDA ή DAM) ή κατώτατο όριο όταν p_curt >= κατώφλι | "q50": διάμεσος
     point_mode: str = "floor"
-    # Ανοδικό σπάικ: imbalance > DAM + spike_up (€/MWh) -> πιθανότητα p_spike_up
+    # Ανοδικό spike: imbalance > DAM + spike_up (€/MWh) -> πιθανότητα p_spike_up
     spike_up: float = 100.0
-    spike_cal_days: int = 56  # isotonic βαθμονόμηση της πιθανότητας σπάικ (0 = χωρίς)
+    # Ισχυρό spike: imbalance > DAM + spike_up2 -> πιθανότητα p_spike_up2 (επίσης βαθμονομημένη)
+    spike_up2: float = 250.0
+    spike_cal_days: int = 56  # isotonic βαθμονόμηση της πιθανότητας spike (0 = χωρίς)
     # Πραγματική καθαρή ενεργοποίηση (IMBABE, με καθυστέρηση όπως το imbalance) -> ιστορικό σφάλμα του ISP
     # (πραγματική - σχεδιασμένη) ανά ώρα, για τα στάδια με σχεδιασμένη ενεργοποίηση (isp1+).
     # Εκτός ως προεπιλογή: στο backtest καμία βελτίωση. Το σφάλμα είναι συστηματικό (μεσημέρι ~-45 MW) αλλά
@@ -137,7 +139,7 @@ def stage_config(stage: str = "pre_dam", **overrides) -> Config:
         raise ValueError(f"Άγνωστο στάδιο {stage!r}: {list(STAGES)}")
     base = dict(STAGES[stage])
     # Διαθεσιμότητα μονάδων: εκτός ως προεπιλογή. Backtest 11/2025-11/2026: καμία βελτίωση σε σφάλμα,
-    # χαμηλά ή υψηλά imbalance (τα σπάικ συμβαίνουν σε ώρες ΦΒ με μεγάλο περιθώριο, όχι σε έλλειψη μονάδων).
+    # χαμηλά ή υψηλά imbalance (τα spike συμβαίνουν σε ώρες ΦΒ με μεγάλο περιθώριο, όχι σε έλλειψη μονάδων).
     if not overrides.pop("use_unit_avail", False):
         base["same_day_cols"] = tuple(c for c in base["same_day_cols"] if not c.startswith("ua"))
     if not overrides.pop("use_isp_act", True):  # σύγκριση χωρίς σχεδιασμένη ενεργοποίηση ISP

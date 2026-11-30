@@ -32,7 +32,8 @@ COLS = [
     ("p_imb_lt_dam", "Imbalance vs DAM (πιθανότητα)", "{}"),
     ("stab_prob", "Πιθ. ευστάθειας", "{:.0%}"),
     ("p_curt", "Πιθ. περικοπής", "{:.0%}"),
-    ("p_spike_up", "Πιθ. σπάικ >DAM+100", "{:.0%}"),
+    ("p_spike_up", "Πιθ. spike >DAM+100", "{:.0%}"),
+    ("p_spike_up2", "Πιθ. spike >DAM+250", "{:.0%}"),
     ("isp_activation", "Ενεργοποίηση ISP (MW)", "{:+.0f}"),
     ("isp_pup", "ISP Price Up", "{:.0f}"),
     ("isp_pdn", "ISP Price Down", "{:.0f}"),
@@ -70,7 +71,7 @@ def _cell_style(col: str, v) -> str:
         return "background:#dbe9ff"
     if col == "isp_activation" and v >= 100:  # σημαντική ενεργοποίηση προς τα πάνω
         return "background:#ffe1d6"
-    if col == "p_spike_up" and v >= 0.2:
+    if col == "p_spike_up" and v >= 0.2 or col == "p_spike_up2" and v >= 0.1:
         return "background:#ffe1d6"
     if col == "imb_point" and v < 0:
         return "background:#dbe9ff;font-weight:bold"
@@ -94,7 +95,7 @@ def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: 
         p_up = 1 - h["p_imb_lt_dam"]
         spk = h["p_spike_up"] if "p_spike_up" in h.columns else pd.Series(np.nan, index=h.index)
         lab = {i: direction_label(p) if pd.notna(p) else ("", "") for i, p in p_up.items()}
-        # όριο σπάικ για «Μείωσε»: 15% στη βαθμονομημένη πιθανότητα (backtest 2026: ίδιο ή καλύτερο P&L από το
+        # όριο spike για «Μείωσε»: 15% στη βαθμονομημένη πιθανότητα (backtest 2026: ίδιο ή καλύτερο P&L από το
         # παλιό 5% στη μη βαθμονομημένη). Το short με αυτό το φίλτρο απέδωσε θετικά και στις προβλέψεις επόμενης μέρας.
         sug = {i: suggestion(p, None if pd.isna(spk[i]) else bool(spk[i] >= 0.15)) for i, p in p_up.items()}
         h["p_imb_lt_dam"] = [lab[i][0] for i in h.index]
@@ -122,7 +123,7 @@ def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: 
     notes_html = "".join(f"<li>{html.escape(n)}</li>" for n in notes)
     act_note = ("<br>Ενεργοποίηση ISP: σχεδιασμένη καθαρή ενεργοποίηση εξισορρόπησης του ΑΔΜΗΕ (Cleared Energy Up − Down,"
                 " πιο πρόσφατο ISP). Θετική = το σύστημα χρειάζεται ενέργεια προς τα πάνω· με ευστάθεια ταυτόχρονα,"
-                " ο κίνδυνος σπάικ είναι ο υψηλότερος." if "isp_activation" in h.columns else "")
+                " ο κίνδυνος spike είναι ο υψηλότερος." if "isp_activation" in h.columns else "")
     return f"""<div style="font-family:Arial,sans-serif;font-size:13px">
 <h3 style="margin:0 0 4px">Πρόβλεψη imbalance {d:%d/%m/%Y} — {html.escape(run_label)}</h3>
 <p style="margin:0 0 8px;color:#555">{html.escape(STAGE_TITLE.get(cfg.stage, cfg.stage))}. {html.escape(info)}</p>
@@ -131,12 +132,12 @@ def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: 
 {''.join(rows)}
 </table>
 <p style="color:#555;margin:8px 0 2px">€/MWh, ωριαίοι μέσοι όροι των 15λέπτων. Μπλε: πιθανή ευστάθεια/περικοπή
-(imbalance προς το κατώτατο όριο). Πορτοκαλί: αυξημένος κίνδυνος ανοδικού σπάικ.
+(imbalance προς το κατώτατο όριο). Πορτοκαλί: αυξημένος κίνδυνος ανοδικού spike.
 <br>«Imbalance vs DAM»: ↑ = πιθανότερα πάνω από τη DAM (σύστημα κοντό), ↓ = κάτω (σύστημα μακρύ), με την πιθανότητα
 αυτής της κατεύθυνσης· «αβέβαιο» όταν είναι μεταξύ 40% και 60%. Οι πιθανότητες είναι βαθμονομημένες στις τελευταίες 56 ημέρες.
 <br>«Προτεινόμενη ενέργεια (προμηθευτής)»: ▲ Συμπλήρωσε = αγορά λίγο παραπάνω από την πρόβλεψη φορτίου (↑ ≥ 60%)·
-▼ Μείωσε = λίγο λιγότερο (↓ ≥ 60% και πιθανότητα σπάικ &lt; 15%)· ■ Ουδέτερα = αγορά ακριβώς της πρόβλεψης φορτίου.
-Η πιθανότητα σπάικ (imbalance &gt; DAM + 100) είναι βαθμονομημένη στις τελευταίες 56 ημέρες: «15%» ≈ 15 στις 100.
+▼ Μείωσε = λίγο λιγότερο (↓ ≥ 60% και πιθανότητα spike &lt; 15%)· ■ Ουδέτερα = αγορά ακριβώς της πρόβλεψης φορτίου.
+Η πιθανότητα spike (imbalance &gt; DAM + 100) είναι βαθμονομημένη στις τελευταίες 56 ημέρες: «15%» ≈ 15 στις 100.
 Τα υψηλά ποσοστά ↓ είναι κατά κανόνα 5–15 μονάδες αισιόδοξα (π.χ. «↓ 85%» ≈ 70–75% στην πράξη)· τα ↑ ανταποκρίνονται καλύτερα.
 Κανόνας από το backtest 2026 (IDA2 μετά το ISP1: +253 χιλ. € ανά 1 MWh/15')· μέγεθος διόρθωσης έως 5–10% του φορτίου.
 {act_note}</p>

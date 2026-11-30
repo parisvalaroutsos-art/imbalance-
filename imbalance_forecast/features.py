@@ -147,7 +147,7 @@ def _add_exog(f: pd.DataFrame, df: pd.DataFrame, cfg: Config) -> list[str]:
         f["act_up"] = (f["act_last"] > 0).astype(float).where(f["act_last"].notna())
         cols += ["act_last", "act_up"]
         stab_now = next((f"sd_{c}" for c in ("stab_isp3", "stab_isp2", "stability") if f"sd_{c}" in f), None)
-        if stab_now:  # ευστάθεια ΚΑΙ ενεργοποίηση προς τα πάνω: η πιο επικίνδυνη κατάσταση για σπάικ
+        if stab_now:  # ευστάθεια ΚΑΙ ενεργοποίηση προς τα πάνω: η πιο επικίνδυνη κατάσταση για spike
             f["act_up_x_stab"] = f["act_up"] * (f[stab_now] > cfg.stab_threshold)
             cols.append("act_up_x_stab")
 
