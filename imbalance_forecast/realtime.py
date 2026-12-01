@@ -157,6 +157,7 @@ def forecast_now(lag_min: int = 30, since="2025-07-01") -> tuple[pd.DataFrame, p
     full = build_panel(m, lag_min, every=1, since=tau, until=tau + pd.Timedelta(minutes=1))
     out = model.predict(full)
     out["ida_t"] = full["dam_t"].values + full["ida_m_dam_t"].values
+    out["isp_stab_t"] = full["isp_stab_t"].values  # ευστάθεια του τελευταίου ISP (MW) για το 15λεπτο-στόχο
     return out, last_s, model.trained_through
 
 
@@ -171,6 +172,10 @@ def to_html(out: pd.DataFrame, last_s, trained) -> str:
         st, bg = direction_label(r.p_short)
         ida = "" if pd.isna(r.ida_t) else f"{r.ida_t:.1f}"
         sg, sbg = suggestion(r.p_short, bool(r.imb_q90 > r.dam_t + 100))
+        # Backtest 5–11/2026: σε 15λεπτα με ευστάθεια στο ISP το ↑ ≥ 60% βγήκε σωστό μόνο 57–59%
+        # (17–19% στο κατώτατο όριο) έναντι 84% χωρίς ευστάθεια → όχι long σε αυτά.
+        if sg.startswith("▲") and pd.notna(r.get("isp_stab_t")) and r.get("isp_stab_t", 0) > 0:
+            sg, sbg = "■ Ουδέτερα (ευστάθεια)", "#f2f2f2"
         rows.append(f"<tr><td style='padding:3px 8px'>{t:%H:%M}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{r.dam_t:.1f}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{ida}</td>"
@@ -193,7 +198,7 @@ def to_html(out: pd.DataFrame, last_s, trained) -> str:
 imbalance vs DAM ανά ώρα πρόβλεψης 74% / 70% / 68% / 67% (1η / 2η / 3η / 4η ώρα)· με πιθανότητα ≥ 60%: 78% / 74% / 72% / 71%.
 Σφάλμα 90 / 93 / 95 / 96 €/MWh έναντι 105 της DAM. «ISP Price Up / Down (μέσο)»: οριακές τιμές ενέργειας του
 τελευταίου δημοσιευμένου ISP results για το 15λεπτο και ο μέσος όρος τους. «Προτεινόμενη ενέργεια»: ▲ Συμπλήρωσε
-(↑ ≥ 60%)· ▼ Μείωσε μόνο αν ↓ ≥ 60% και το υψηλό σενάριο q90 δεν ξεπερνά τη DAM + 100 (κίνδυνος spike)· αλλιώς ■ Ουδέτερα
+(↑ ≥ 60%, εκτός αν το ISP έχει ευστάθεια στο 15λεπτο)· ▼ Μείωσε μόνο αν ↓ ≥ 60% και το υψηλό σενάριο q90 δεν ξεπερνά τη DAM + 100 (κίνδυνος spike)· αλλιώς ■ Ουδέτερα
 (αγορά ακριβώς της πρόβλεψης φορτίου). Διόρθωση θέσης στο XBID, έως 5–10% του φορτίου.</p></div>"""
 
 
