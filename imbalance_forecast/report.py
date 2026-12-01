@@ -78,6 +78,36 @@ def _cell_style(col: str, v) -> str:
     return ""
 
 
+
+def sized_suggestion(p_up, spike, stab, stage: str = "isp2") -> tuple[str, str]:
+    """Προτεινόμενη ενέργεια με μέγεθος θέσης (ζήτηση χρήστη: όχι «όλα ή τίποτα», λαμβάνει υπόψη το spike).
+
+    Ποσοστό = μέρος της συνηθισμένης διόρθωσης (5–10% του φορτίου). Backtest ISP2 2026 έναντι του παλιού κανόνα
+    (πλήρης θέση σε κάθε ↑≥60% / ↓≥60%): Sharpe ημέρας 0,46 έναντι 0,42, χειρότερη μέρα −1,0 έναντι −2,7 χιλ. €,
+    απόδοση ανά MWh 30,6 έναντι 26,4 €.
+    - long: ↑ ≥ 80% → 100%· ↑ 60–80% → 50%· με ευστάθεια ≥ 90% → 0, εκτός αν spike(DAM+100) ≥ 30% στα ISP2/ISP3 → 25%
+      (backtest: ISP2 63% σωστό, μέσο +88 €/MWh· μετά τη DAM μόνο 34%, μέσο +10 → εκεί ουδέτερα)
+    - short: ↓ ≥ 80% και spike < 10% → 100%· ↓ ≥ 60% και spike < 15% → 50%· με spike ≥ 10% το short μισό
+    """
+    if pd.isna(p_up):
+        return "", ""
+    spike = 0.0 if pd.isna(spike) else float(spike)
+    stab = 0.0 if pd.isna(stab) else float(stab)
+    if p_up >= 0.6:
+        if stab >= 0.9:
+            if spike >= 0.3 and stage in ("isp2", "isp3"):
+                return "▲ Συμπλήρωσε 25% (ευστάθεια, κίνδυνος spike)", "#fff0e8"
+            return "■ Ουδέτερα (ευστάθεια)", "#f2f2f2"
+        return ("▲ Συμπλήρωσε 100%", "#ffe1d6") if p_up >= 0.8 else ("▲ Συμπλήρωσε 50%", "#fff0e8")
+    if p_up <= 0.4:
+        size = 1.0 if (p_up <= 0.2 and spike < 0.10) else (0.5 if spike < 0.15 else 0.0)
+        if size and spike >= 0.10:
+            size /= 2
+        if not size:
+            return "■ Ουδέτερα (κίνδυνος spike)", "#f2f2f2"
+        return f"▼ Μείωσε {size:.0%}", "#dbe9ff" if size == 1 else "#eef5ff"
+    return "■ Ουδέτερα", ""
+
 def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: list[str]) -> str:
     h = hourly_table(out)
     names = {c: n for c, n, _ in COLS}
@@ -90,21 +120,13 @@ def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: 
         names["isp_prices"], fmts["isp_prices"] = "ISP Price Up / Down (μέσο)", "{}"
     bg = {}  # (στήλη, ώρα) -> χρώμα φόντου για τις στήλες κειμένου
     if "p_imb_lt_dam" in h.columns:  # βελάκι κατεύθυνσης με την πιθανότητα αυτής της κατεύθυνσης
-        from .nowcast import direction_label, suggestion
+        from .nowcast import direction_label
 
         p_up = 1 - h["p_imb_lt_dam"]
         spk = h["p_spike_up"] if "p_spike_up" in h.columns else pd.Series(np.nan, index=h.index)
         lab = {i: direction_label(p) if pd.notna(p) else ("", "") for i, p in p_up.items()}
-        # όριο spike για «Μείωσε»: 15% στη βαθμονομημένη πιθανότητα (backtest 2026: ίδιο ή καλύτερο P&L από το
-        # παλιό 5% στη μη βαθμονομημένη). Το short με αυτό το φίλτρο απέδωσε θετικά και στις προβλέψεις επόμενης μέρας.
-        sug = {i: suggestion(p, None if pd.isna(spk[i]) else bool(spk[i] >= 0.15)) for i, p in p_up.items()}
-        # Backtest 2026: με πιθανότητα ευστάθειας ≥ 90% το ↑ ≥ 60% βγήκε σωστό μόνο 32% (μετά τη DAM), 52% (ISP1),
-        # 60% (ISP2) — με 33% / 16% / 6% των 15λέπτων στο κατώτατο όριο (έναντι 64–71% χωρίς ευστάθεια).
-        # Ζήτηση χρήστη: σε όλα τα emails όχι long σε αυτές τις ώρες.
-        if "stab_prob" in h.columns:
-            for i in h.index:
-                if pd.notna(h.at[i, "stab_prob"]) and h.at[i, "stab_prob"] >= 0.9 and sug[i][0].startswith("▲"):
-                    sug[i] = ("■ Ουδέτερα (ευστάθεια)", "#f2f2f2")
+        stab = h["stab_prob"] if "stab_prob" in h.columns else pd.Series(np.nan, index=h.index)
+        sug = {i: sized_suggestion(p, spk[i], stab[i], cfg.stage) for i, p in p_up.items()}
         h["p_imb_lt_dam"] = [lab[i][0] for i in h.index]
         h["suggest"] = [sug[i][0] for i in h.index]
         bg.update({("p_imb_lt_dam", i): lab[i][1] for i in h.index})
@@ -142,9 +164,8 @@ def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: 
 (imbalance προς το κατώτατο όριο). Πορτοκαλί: αυξημένος κίνδυνος ανοδικού spike (DAM+100 από 20%, DAM+250 από 10%).
 <br>«Imbalance vs DAM»: ↑ = πιθανότερα πάνω από τη DAM (σύστημα κοντό), ↓ = κάτω (σύστημα μακρύ), με την πιθανότητα
 αυτής της κατεύθυνσης· «αβέβαιο» όταν είναι μεταξύ 40% και 60%. Οι πιθανότητες είναι βαθμονομημένες στις τελευταίες 56 ημέρες.
-<br>«Προτεινόμενη ενέργεια (προμηθευτής)»: ▲ Συμπλήρωσε = αγορά λίγο παραπάνω από την πρόβλεψη φορτίου (↑ ≥ 60%)·
-▼ Μείωσε = λίγο λιγότερο (↓ ≥ 60% και πιθανότητα spike &lt; 15%)· ■ Ουδέτερα = αγορά ακριβώς της πρόβλεψης φορτίου.
-Όταν η πιθανότητα ευστάθειας είναι ≥ 90%, δεν προτείνεται long (backtest 2026: το ↑ βγήκε σωστό μόνο 32–60%, με συχνό imbalance στο κατώτατο όριο).
+<br>«Προτεινόμενη ενέργεια (προμηθευτής)»: το ποσοστό είναι μέρος της συνηθισμένης διόρθωσης (5–10% του φορτίου). ▲ Συμπλήρωσε 100% όταν ↑ ≥ 80%, 50% όταν ↑ 60–80%· με ευστάθεια ≥ 90% ουδέτερα (μετά το ISP2/ISP3: 25% αν ο κίνδυνος spike είναι ≥ 30%). ▼ Μείωσε 100% όταν ↓ ≥ 80% και spike &lt; 10%, 50% όταν ↓ ≥ 60% και spike &lt; 15%· με spike ≥ 10% το short μειώνεται στο μισό. ■ Ουδέτερα = αγορά ακριβώς της πρόβλεψης φορτίου. (Backtest 2026: λιγότερο ρίσκο — χειρότερη μέρα −1,0 αντί −2,7 χιλ. € ανά 1 MWh/15'.)
+Με ευστάθεια ≥ 90% το ↑ βγήκε σωστό μόνο 32–60% στο backtest 2026, με συχνό imbalance στο κατώτατο όριο.
 Οι πιθανότητες spike (imbalance &gt; DAM + 100 και &gt; DAM + 250) είναι βαθμονομημένες στις τελευταίες 56 ημέρες: στο backtest 2026 η πραγματική συχνότητα ήταν εντός ±3–4 μονάδων από την ένδειξη (π.χ. «15%» ≈ 15 στις 100, «30%» ≈ 30 στις 100).
 Τα υψηλά ποσοστά ↓ είναι κατά κανόνα 5–15 μονάδες αισιόδοξα (π.χ. «↓ 85%» ≈ 70–75% στην πράξη)· τα ↑ ανταποκρίνονται καλύτερα.
 Κανόνας από το backtest 2026 (IDA2 μετά το ISP1: +253 χιλ. € ανά 1 MWh/15')· μέγεθος διόρθωσης έως 5–10% του φορτίου.
