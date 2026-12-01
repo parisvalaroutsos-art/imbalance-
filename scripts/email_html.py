@@ -11,7 +11,7 @@ import sys
 
 NUM = re.compile(r"^\s*([-+]?\d[\d.,]*%?|[-+]?\d[\d.,]*\s*–\s*[-+]?\d[\d.,]*|"
                  r"[-+–\d.,]+\s*/\s*[-+–\d.,]+(\s*\([-+\d.,]+\))?|–|)\s*$")
-TD = "border-bottom:1px solid #e3e3e3;white-space:nowrap"
+TD = "border-bottom:1px solid #ddd"
 TH = "border-bottom:2px solid #555;vertical-align:bottom"
 
 
@@ -47,7 +47,7 @@ def convert(html: str, note: str = "") -> str:
             for j, (tag, attrs, body) in enumerate(c):
                 al = "right" if numeric[j] else "left"
                 if tag == "th":
-                    tds.append(f"<th align={al} style='{TH}'>{body}</th>")
+                    tds.append(f"<th align={al} valign=bottom style='border-bottom:2px solid #555'>{body}</th>")
                 else:
                     st = ";".join(x for x in (TD, _style(attrs)) if x)
                     # το Gmail API αφαιρεί το «background:» — κρατά μόνο background-color και bgcolor
@@ -56,7 +56,7 @@ def convert(html: str, note: str = "") -> str:
                     bg = f" bgcolor='{m.group(1)}'" if m else ""
                     if m:
                         st += f";background-color:{m.group(1)}"
-                    tds.append(f"<td align={al}{bg} style='{st}'>{body}</td>")
+                    tds.append(f"<td align={al}{bg} nowrap style='{st}'>{body}</td>")
             out.append("<tr>" + "".join(tds) + "</tr>")
         return ("<table cellpadding=4 cellspacing=0 style=\"border-collapse:collapse;font-size:12px\">"
                 + "\n".join(out) + "</table>")
