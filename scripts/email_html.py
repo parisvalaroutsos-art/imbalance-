@@ -50,13 +50,20 @@ def convert(html: str, note: str = "") -> str:
                     tds.append(f"<th align={al} style='{TH}'>{body}</th>")
                 else:
                     st = ";".join(x for x in (TD, _style(attrs)) if x)
-                    tds.append(f"<td align={al} style='{st}'>{body}</td>")
+                    # το Gmail API αφαιρεί το «background:» — κρατά μόνο background-color και bgcolor
+                    m = re.search(r"background(?:-color)?:\s*(#[0-9a-fA-F]{3,6})", st)
+                    st = re.sub(r"background(?:-color)?:\s*#[0-9a-fA-F]{3,6};?", "", st).strip("; ")
+                    bg = f" bgcolor='{m.group(1)}'" if m else ""
+                    if m:
+                        st += f";background-color:{m.group(1)}"
+                    tds.append(f"<td align={al}{bg} style='{st}'>{body}</td>")
             out.append("<tr>" + "".join(tds) + "</tr>")
         return ("<table cellpadding=4 cellspacing=0 style=\"border-collapse:collapse;font-size:12px\">"
                 + "\n".join(out) + "</table>")
 
     html = re.sub(r"<table.*?</table>", table, html, flags=re.S)
     html = html.replace('<ul style="color:#555;margin:2px 0"></ul>', "")
+    html = re.sub(r"background:\s*(#[0-9a-fA-F]{3,6})", r"background-color:\1", html)  # και εκτός πινάκων
     return re.sub(r"\s+\n", "\n", html)
 
 
