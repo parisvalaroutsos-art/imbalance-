@@ -179,6 +179,14 @@ def forecast(df: pd.DataFrame, cfg: Config, target_date, issue_date=None) -> pd.
     out = tgt[["dam"]].join(model.predict(tgt))
     if "act_last" in tgt:  # σχεδιασμένη καθαρή ενεργοποίηση ISP (MW, + = προς τα πάνω), για την αναφορά
         out["isp_activation"] = tgt["act_last"]
+        # περικοπή ΑΠΕ για ευστάθεια (Energy Surplus) του πιο πρόσφατου ISP και θέση συστήματος = ενεργοποίηση + περικοπή
+        stabs = [c for c in ("stab_isp3", "stab_isp2", "stability") if c in cfg_run.same_day_cols and c in df]
+        if stabs:
+            v = df[stabs[0]]
+            for c in stabs[1:]:
+                v = v.combine_first(df[c])
+            out["isp_curtail"] = -v.reindex(out.index).fillna(0).values
+            out["isp_net"] = out["isp_activation"] + out["isp_curtail"]
     # οριακές τιμές ενέργειας του τελευταίου ISP που είναι γνωστό στο στάδιο (μόνο για την αναφορά)
     for col, kind in (("isp_pup", "pup"), ("isp_pdn", "pdn")):
         srcs = [f"{kind}_isp{k}" for k in (3, 2, 1) if f"{kind}_isp{k}" in cfg_run.same_day_cols and f"{kind}_isp{k}" in df]

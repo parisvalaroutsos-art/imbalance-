@@ -35,6 +35,8 @@ COLS = [
     ("p_spike_up", "Πιθ. spike >DAM+100", "{:.0%}"),
     ("p_spike_up2", "Πιθ. spike >DAM+250", "{:.0%}"),
     ("isp_activation", "Ενεργοποίηση ISP (MW)", "{:+.0f}"),
+    ("isp_curtail", "Περικοπή ευστάθειας ISP (MW)", "{:+.0f}"),
+    ("isp_net", "Θέση συστήματος (ενεργ. + περικοπή, MW)", "{:+.0f}"),
     ("isp_pup", "ISP Price Up", "{:.0f}"),
     ("isp_pdn", "ISP Price Down", "{:.0f}"),
 ]
@@ -69,8 +71,10 @@ def _cell_style(col: str, v) -> str:
         return ""
     if col == "p_curt" and v >= 0.3 or col == "stab_prob" and v >= 0.9:
         return "background:#dbe9ff"
-    if col == "isp_activation" and v >= 100:  # σημαντική ενεργοποίηση προς τα πάνω
+    if col == "isp_net" and v >= 100:  # σύστημα κοντό ακόμα και μετρώντας την περικοπή για ευστάθεια
         return "background:#ffe1d6"
+    if col == "isp_net" and v <= -300:  # μεγάλο πλεόνασμα
+        return "background:#dbe9ff"
     if col == "p_spike_up" and v >= 0.2 or col == "p_spike_up2" and v >= 0.1:
         return "background:#ffe1d6"
     if col == "imb_point" and v < 0:
@@ -150,9 +154,14 @@ def to_html(out: pd.DataFrame, cfg: Config, target_date, run_label: str, notes: 
     info = (f"Issue: {out.attrs.get('issue_date')} | imbalance γνωστό έως {out.attrs.get('imbalance_known_through')}"
             f" | IDA: {', '.join(cfg.ida_available) or 'καμία'}")
     notes_html = "".join(f"<li>{html.escape(n)}</li>" for n in notes)
-    act_note = ("<br>Ενεργοποίηση ISP: σχεδιασμένη καθαρή ενεργοποίηση εξισορρόπησης του ΑΔΜΗΕ (Cleared Energy Up − Down,"
-                " πιο πρόσφατο ISP). Θετική = το σύστημα χρειάζεται ενέργεια προς τα πάνω· με ευστάθεια ταυτόχρονα,"
-                " ο κίνδυνος spike είναι ο υψηλότερος." if "isp_activation" in h.columns else "")
+    act_note = ("<br>Ενεργοποίηση ISP: σχεδιασμένη ενεργοποίηση εξισορρόπησης του ΑΔΜΗΕ (Cleared Energy Up − Down, πιο πρόσφατο ISP),"
+                " ΧΩΡΙΣ την περικοπή ΑΠΕ για ευστάθεια. Περικοπή ευστάθειας: Energy Surplus του ISP (ΑΠΕ που κόβονται). Θέση συστήματος ="
+                " ενεργοποίηση + περικοπή: εκτίμηση του πώς είναι τοποθετημένοι οι συμμετέχοντες αν δεν υπήρχε θέμα ευστάθειας"
+                " (για ευστάθεια ο ΑΔΜΗΕ ανεβάζει θερμικές και κόβει ΑΠΕ, που ενεργειακά σχεδόν αλληλοαναιρούνται). Θετική = κοντό."
+                " Σε ώρες ευστάθειας η ενεργοποίηση προς τα πάνω ΔΕΝ δείχνει έλλειμμα: στο backtest 2026 με ενεργοποίηση > +200 το ↑"
+                " βγήκε μόνο 18% (spike >DAM+100: 14%), ενώ χωρίς ευστάθεια με ενεργοποίηση > +100 το ↑ βγήκε 81%. Θέση συστήματος"
+                " < −300 με ευστάθεια: ↑ 25%· −300 έως 0: ↑ 41–44%. Πορτοκαλί ≥ +100, μπλε ≤ −300."
+                if "isp_activation" in h.columns else "")
     return f"""<div style="font-family:Arial,sans-serif;font-size:13px">
 <h3 style="margin:0 0 4px">Πρόβλεψη imbalance {d:%d/%m/%Y} — {html.escape(run_label)}</h3>
 <p style="margin:0 0 8px;color:#555">{html.escape(STAGE_TITLE.get(cfg.stage, cfg.stage))}. {html.escape(info)}</p>
