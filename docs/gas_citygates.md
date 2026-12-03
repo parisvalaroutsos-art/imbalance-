@@ -9,7 +9,7 @@ Open-Meteo μετριέται ανά IP. Τα δεδομένα αποθηκεύ�
 
 ## Στο Spyder
 
-Αποθήκευσε το `gas_citygates.py` σε έναν φάκελο (π.χ. `Documents\\gas`). Τα δεδομένα γράφονται στον
+Αποθήκευσε το `gas_citygates.py` σε έναν φάκελο (π.χ. `Documents\gas`). Τα δεδομένα γράφονται στον
 υποφάκελο `gas_data` δίπλα του. Στην αρχή του αρχείου άλλαξε τη μεταβλητή `RUN` και πάτα **F5**.
 
 Μία φορά, στο Anaconda Prompt: `pip install pandas numpy scikit-learn openpyxl xlrd`
@@ -45,7 +45,7 @@ Open-Meteo μετριέται ανά IP. Τα δεδομένα αποθηκεύ�
 
 ```
 where python
-schtasks /create /tn GasCitygates /sc daily /st 14:10 /tr "\"C:\\Users\\<χρήστης>\\anaconda3\\python.exe\" \"C:\\...\\gas\\gas_citygates.py\" daily"
+schtasks /create /tn GasCitygates /sc daily /st 14:10 /tr "\"C:\Users\<χρήστης>\anaconda3\python.exe\" \"C:\...\gas\gas_citygates.py\" daily"
 ```
 
 (η πρώτη γραμμή δείχνει τη διαδρομή του python για τη δεύτερη). Ή απλά τρέξε `RUN = "daily"` με F5
