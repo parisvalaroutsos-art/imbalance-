@@ -13,11 +13,15 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 
-from .nowcast import GBM, TZ, build_frame, direction_label, isp_prices, suggestion
+from .nowcast import GBM, TZ, build_frame, direction_label, isp_prices, load_pct, suggestion
 
 H = 16  # ορίζοντες (15λεπτα): 4 ώρες (ώρα Ελλάδας = CET+1, ώστε να καλύπτεται και η επόμενη ώρα στην Ελλάδα)
 FEATURES = ["k", "dist", "hour_t", "qh_t", "dam_t", "ida_m_dam_t", "isp_stab_t", "isp_act_t", "isp_ctrl_t",
-            "isp_res_sched_t", "dev_n_s", "res_dev_n_s", "dev_r4_s", "dev_s", "bess_s", "dam_s", "dam_t_m_s"]
+            "isp_res_sched_t", "dev_n_s", "res_dev_n_s", "dev_r4_s", "dev_s", "bess_s", "dam_s", "dam_t_m_s",
+            "load_dev_n_s", "load_dev_r4_s"]
+# Μοντέλο απόκλισης φορτίου για το 15λεπτο-στόχο (backtest 5–11/2026: σφάλμα 1,2% / 1,5% / 1,7% / 1,9% της πρόβλεψης
+# στην 1η–4η ώρα, έναντι 2,2% αν θεωρήσουμε σωστή την πρόβλεψη του ISP· σωστή κατεύθυνση 80% / 76% / 73% / 70%).
+LOAD_FEATURES = ["k", "dist", "hour_t", "qh_t", "load_dev_n_s", "load_dev_r4_s", "dev_n_s", "res_dev_n_s", "isp_load_t"]
 
 
 def _versioned(m: pd.DataFrame) -> dict[str, dict[str, pd.Series]]:
@@ -80,8 +84,13 @@ def build_panel(m: pd.DataFrame, lag_min: int = 30, every: int = 2, since=None, 
         r["isp_act_t"] = r.pop("act_t")
         r["isp_ctrl_t"] = r.pop("ctrl_t")
         r["isp_res_sched_t"] = r.pop("res_t") - np.nan_to_num(r["isp_stab_t"])
-        for c in ("dev_n", "res_dev_n", "dev", "bess", "dam"):
-            r[f"{c}_s"] = m[c].to_numpy()[s]
+        for c in ("dev_n", "res_dev_n", "dev", "bess", "dam", "load_dev_n"):
+            if c in m:
+                r[f"{c}_s"] = m[c].to_numpy()[s]
+        if "load_dev_n" in m:  # φορτίο: μέσος όρος τελευταίας ώρας και πραγματική απόκλιση στο 15λεπτο-στόχο
+            r["load_dev_r4_s"] = m["load_dev_n"].rolling(4, min_periods=2).mean().to_numpy()[s]
+            r["load_dev_n_t"] = m["load_dev_n"].to_numpy()[t]   # στόχος του μοντέλου φορτίου (όχι χαρακτηριστικό)
+            r["isp_load_t"] = m["isp_load"].to_numpy()[t]
         # πραγματικές ενεργοποιήσεις mFRR (ENTSO-E A84) στα τελευταία γνωστά 15λεπτα: τιμή και αν έγινε ενεργοποίηση
         for c in ("mfrr_up", "mfrr_dn"):
             if c in m:
@@ -129,6 +138,11 @@ class RealtimeModel:
             self.cal_lo = float(np.quantile(lo_m.predict(X[cal]) - yc, 0.9))
             self.cal_hi = float(np.quantile(yc - hi_m.predict(X[cal]), 0.9))
         self.trained_through = last
+        self.load_model = None
+        if {"load_dev_n_t", *LOAD_FEATURES} <= set(k.columns):
+            kl = k.dropna(subset=["load_dev_n_t", "load_dev_n_s"])
+            if len(kl) > 5000:
+                self.load_model = HistGradientBoostingRegressor(**GBM).fit(kl[LOAD_FEATURES], kl["load_dev_n_t"])
         return self
 
     def predict(self, p: pd.DataFrame) -> pd.DataFrame:
@@ -140,6 +154,12 @@ class RealtimeModel:
         P[:, 2] = np.maximum(P[:, 2] + self.cal_hi, P[:, 1])
         for i, q in enumerate(("q10", "q50", "q90")):
             out[f"imb_{q}"] = p["dam_t"].to_numpy() + P[:, i]
+        out["load_dev_hat"] = np.nan  # εκτίμηση απόκλισης φορτίου από την πρόβλεψη ISP (MW, κανονικοποιημένη)
+        if getattr(self, "load_model", None) is not None and "isp_load_t" in p:
+            ok = p["load_dev_n_s"].notna().to_numpy()
+            if ok.any():
+                out.loc[ok, "load_dev_hat"] = self.load_model.predict(p.loc[ok, LOAD_FEATURES])
+            out["isp_load_t"] = p["isp_load_t"].to_numpy()
         return out
 
 
@@ -185,13 +205,14 @@ def to_html(out: pd.DataFrame, last_s, trained) -> str:
         rows.append(f"<tr><td style='padding:3px 8px'>{t:%H:%M}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{r.dam_t:.1f}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{ida}</td>"
+                    f"<td style='padding:3px 8px;text-align:right'>{load_pct(r.get('load_dev_hat'), r.get('isp_load_t'))}</td>"
                     f"<td style='padding:3px 8px;background:{bg}'>{st}</td>"
                     f"<td style='padding:3px 8px;text-align:right;font-weight:bold'>{r.imb_q50:.0f}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{r.imb_q10:.0f} – {r.imb_q90:.0f}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{isp_prices(r.get('pup_t'), r.get('pdn_t'))}</td>"
                     f"<td style='padding:3px 8px;font-weight:bold;background:{sbg}'>{sg}</td></tr>")
     th = "".join(f"<th style='padding:4px 8px;border-bottom:2px solid #555'>{c}</th>" for c in
-                 ["15λεπτο CET", "DAM", "Τελευταία IDA", "Imbalance vs DAM (πιθανότητα)", "Imbalance (πρόβλεψη)", "εύρος q10–q90",
+                 ["15λεπτο CET", "DAM", "Τελευταία IDA", "Φορτίο: εκτίμηση vs πρόβλεψη ISP", "Imbalance vs DAM (πιθανότητα)", "Imbalance (πρόβλεψη)", "εύρος q10–q90",
                   "ISP Price Up / Down (μέσο)", "Προτεινόμενη ενέργεια (προμηθευτής)"])
     ls = pd.Timestamp(last_s).tz_convert(TZ)
     return f"""<div style="font-family:Arial,sans-serif;font-size:13px">
@@ -201,8 +222,12 @@ def to_html(out: pd.DataFrame, last_s, trained) -> str:
 έως {pd.Timestamp(trained).tz_convert(TZ):%d/%m/%Y}.</p>
 <table style="border-collapse:collapse;font-size:12px"><tr>{th}</tr>{''.join(rows)}</table>
 <p style="color:#555;margin:8px 0 2px">Έλεγχος εκτός εκπαίδευσης (5–11/2026, καθυστέρηση ENTSO-E 30'): σωστή κατεύθυνση
-imbalance vs DAM ανά ώρα πρόβλεψης 74% / 70% / 68% / 67% (1η / 2η / 3η / 4η ώρα)· με πιθανότητα ≥ 60%: 78% / 74% / 72% / 71%.
-Σφάλμα 90 / 93 / 95 / 96 €/MWh έναντι 105 της DAM. «ISP Price Up / Down (μέσο)»: οριακές τιμές ενέργειας του
+imbalance vs DAM ανά ώρα πρόβλεψης 74% / 71% / 69% / 68% (1η / 2η / 3η / 4η ώρα)· με πιθανότητα ≥ 60%: 79% / 75% / 73% / 72%.
+Σφάλμα 90 / 93 / 95 / 96 €/MWh έναντι 105 της DAM. Η πρόβλεψη περιλαμβάνει και το πραγματικό φορτίο ως τώρα (ENTSO-E, όπως το
+δηλώνει ο ΑΔΜΗΕ) σε σύγκριση με την πρόβλεψη του ISP· με αυτό η σωστή κατεύθυνση βελτιώθηκε κατά 0,4–1,0 μονάδα.
+«Φορτίο: εκτίμηση vs πρόβλεψη ISP»: πόσο % εκτιμάται ότι θα βγει το φορτίο πάνω (+, σύστημα πιο κοντό) ή κάτω (−, πιο μακρύ)
+από την πρόβλεψη του ISP, χωρίς τη συνηθισμένη διαφορά της ίδιας ώρας. Backtest: σφάλμα 1,2% / 1,5% / 1,7% / 1,9% στην
+1η–4η ώρα, έναντι 2,2% της πρόβλεψης ISP· σωστό πρόσημο 80% / 76% / 73% / 70%. «ISP Price Up / Down (μέσο)»: οριακές τιμές ενέργειας του
 τελευταίου δημοσιευμένου ISP results για το 15λεπτο και ο μέσος όρος τους. «Προτεινόμενη ενέργεια»: ▲ Συμπλήρωσε
 100% (↑ ≥ 60%· αν το ISP έχει ευστάθεια στο 15λεπτο: ουδέτερα, ή 50% όταν το q90 ≥ DAM + 250)· ▼ Μείωσε μόνο αν ↓ ≥ 60% και το υψηλό σενάριο q90 δεν ξεπερνά τη DAM + 100 (κίνδυνος spike)· αλλιώς ■ Ουδέτερα
 (αγορά ακριβώς της πρόβλεψης φορτίου). Διόρθωση θέσης στο XBID, έως 5–10% του φορτίου. Στην πρόβλεψη 4 ωρών η πλήρης θέση είχε στο backtest καλύτερη σχέση απόδοσης/ρίσκου από τη μισή, γι' αυτό εδώ δεν κλιμακώνεται.</p></div>"""

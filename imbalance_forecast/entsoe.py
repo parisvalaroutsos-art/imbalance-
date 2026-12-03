@@ -171,3 +171,52 @@ def fetch_mfrr_prices(start, end, out_csv="data/entsoe_mfrr.csv", sleep: float =
     df.to_csv(out)
     print(f"Αποθηκεύτηκε {out}: {len(df)} 15λεπτα με ενεργοποίηση mFRR")
     return df
+
+
+def parse_a65(xml: bytes) -> pd.Series:
+    """Πραγματικό συνολικό φορτίο (A65/A16) -> Series (UTC, 15', MW). Καμπύλη A03: λείπουσες θέσεις = προηγούμενη τιμή."""
+    root = ET.fromstring(xml)
+    parts = []
+    for ts in root.findall("n:TimeSeries", NS):
+        for per in ts.findall("n:Period", NS):
+            start = pd.Timestamp(per.find("n:timeInterval/n:start", NS).text)
+            end = pd.Timestamp(per.find("n:timeInterval/n:end", NS).text)
+            step = STEP[per.find("n:resolution", NS).text]
+            idx = pd.date_range(start, end, freq=step, inclusive="left")
+            pts = {int(p.find("n:position", NS).text): float(p.find("n:quantity", NS).text)
+                   for p in per.findall("n:Point", NS)}
+            s = pd.Series([pts.get(i + 1) for i in range(len(idx))], index=idx, dtype=float).ffill()
+            if step != STEP["PT15M"]:
+                s = s.resample("15min").ffill()
+            parts.append(s)
+    if not parts:
+        return pd.Series(dtype=float, name="load_act")
+    s = pd.concat(parts).groupby(level=0).last().sort_index()
+    s.name = "load_act"
+    return s
+
+
+def fetch_load(start, end, out_csv="data/entsoe_load.csv", sleep: float = 1.0) -> pd.DataFrame:
+    """Πραγματικό φορτίο Ελλάδας (ENTSO-E A65, ~30' καθυστέρηση) [start, end)· συγχώνευση με το υπάρχον CSV."""
+    s, e = pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC")
+    parts = []
+    while s < e:
+        t = min(s + pd.offsets.MonthBegin(1), e)
+        xml = _get({"documentType": "A65", "processType": "A16", "outBiddingZone_Domain": GR,
+                    "periodStart": s.strftime("%Y%m%d%H%M"), "periodEnd": t.strftime("%Y%m%d%H%M")})
+        if b"<TimeSeries>" in xml:
+            parts.append(parse_a65(xml))
+        s = t
+        time.sleep(sleep)
+    df = pd.concat(parts).to_frame() if parts else pd.DataFrame(columns=["load_act"])
+    df = df[~df.index.duplicated(keep="last")].sort_index()
+    out = Path(out_csv)
+    if out.exists():
+        old = pd.read_csv(out, index_col=0)
+        old.index = pd.to_datetime(old.index, utc=True)
+        df = df.combine_first(old)
+    df.index.name = "timestamp"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out)
+    print(f"Αποθηκεύτηκε {out}: {df.index.min()} .. {df.index.max()}")
+    return df

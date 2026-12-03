@@ -23,7 +23,7 @@ from .entsoe import controllable
 
 TZ = "Europe/Berlin"
 FEATURES = ["dev", "res_dev", "dev_n", "res_dev_n", "bess", "ctrl", "isp_ctrl", "isp_stab", "isp_act", "dev_l1", "dev_l2", "dev_r4",
-            "hour", "qh", "dam", "ida_m_dam"]
+            "hour", "qh", "dam", "ida_m_dam", "load_dev_n", "load_dev_l1", "load_dev_r4"]
 GBM = dict(max_iter=300, learning_rate=0.05, max_leaf_nodes=31, min_samples_leaf=80, random_state=0)
 
 
@@ -34,7 +34,8 @@ def _read(path) -> pd.DataFrame:
 
 
 def build_frame(gen_csv="data/entsoe_gen.csv", admie_csv="data/admie.csv", extra_csv="data/admie_extra.csv",
-                prices_csv="data/prices.csv", mfrr_csv="data/entsoe_mfrr.csv") -> pd.DataFrame:
+                prices_csv="data/prices.csv", mfrr_csv="data/entsoe_mfrr.csv",
+                load_csv="data/entsoe_load.csv") -> pd.DataFrame:
     g, a, x, p = _read(gen_csv), _read(admie_csv), _read(extra_csv), _read(prices_csv)
     xc = [c for c in ("isp_thermal", "isp_hydro", "isp2_thermal", "isp2_hydro", "isp3_thermal", "isp3_hydro",
                       "isp_renewables") if c in x]
@@ -68,6 +69,14 @@ def build_frame(gen_csv="data/entsoe_gen.csv", admie_csv="data/admie.csv", extra
             m[c] = mf[c].reindex(idx) if c in mf else np.nan
     else:
         m["mfrr_up"] = m["mfrr_dn"] = np.nan
+    # Πραγματικό συνολικό φορτίο (ENTSO-E A65, δηλώνεται από τον ΑΔΜΗΕ· ίδιος ορισμός με το «Greece Load» του ISP).
+    # Τα αρχεία SCADA του ΑΔΜΗΕ δίνουν φορτίο μεταφοράς (χωρίς ΦΒ διανομής) και μόνο την επόμενη ημέρα.
+    if Path(load_csv).exists():
+        m["load_act"] = _read(load_csv)["load_act"].reindex(idx)
+    else:
+        m["load_act"] = np.nan
+    m["isp_load"] = latest("load_isp3", "load_isp2", "load_forecast")
+    m["load_dev"] = m["load_act"] - m["isp_load"]  # + = περισσότερο φορτίο από την πρόβλεψη (σύστημα πιο κοντό)
     m["dev"] = m["ctrl"] - m["isp_ctrl"]          # + = οι μονάδες έδωσαν περισσότερο από το πρόγραμμα
     # Η γραμμή «Renewables» του ISP είναι η ΔΙΑΘΕΣΙΜΗ ΑΠΕ· όταν υπάρχει πλεόνασμα (Energy Surplus < 0), το
     # πρόγραμμα αγοράς των ΑΠΕ είναι διαθέσιμη - πλεόνασμα (π.χ. 7.000 - 2.000 = 5.000 MW). Σύγκριση με αυτό.
@@ -78,12 +87,15 @@ def build_frame(gen_csv="data/entsoe_gen.csv", admie_csv="data/admie.csv", extra
     # Συστηματικές διαφορές ορισμών ENTSO-E vs ISP (π.χ. ΦΒ διανομής εκτός ENTSO-E: έως -1.700 MW το μεσημέρι).
     # «Κανονικοποιημένη» απόκλιση = απόκλιση - διάμεσος ίδιας ώρας των 28 προηγούμενων ημερών (χωρίς τη σημερινή).
     date = pd.Series(loc.tz_localize(None).normalize(), index=m.index)
-    for c in ("dev", "res_dev"):
+    for c in ("dev", "res_dev", "load_dev"):
         piv = m.groupby([date, m["hour"]])[c].mean().unstack()
         base = piv.shift(1).rolling(28, min_periods=7).median()
         key = pd.MultiIndex.from_arrays([date, m["hour"]])
         m[f"{c}_n"] = m[c].values - base.stack().reindex(key).values
     m["dev_l1"], m["dev_l2"], m["dev_r4"] = m["dev_n"].shift(1), m["dev_n"].shift(2), m["dev_n"].rolling(4).mean()
+    m["load_dev_l1"] = m["load_dev_n"].shift(1)
+    m["load_dev_r4"] = m["load_dev_n"].rolling(4, min_periods=2).mean()
+    m["load_dev_pct"] = 100 * m["load_dev_n"] / m["isp_load"]  # απόκλιση φορτίου (κανονικοποιημένη) σε % της πρόβλεψης
     ida = latest("ida3", "ida2", "ida1")
     m["ida_m_dam"] = ida - m["dam"]
     m["spread"] = m["imbalance"] - m["dam"]
@@ -116,7 +128,8 @@ class Nowcaster:
         X = k[self.features]
         out = pd.DataFrame(index=k.index)
         out["dam"] = k["dam"]
-        for c in ("ctrl", "isp_ctrl", "dev", "res_dev", "dev_n", "res_dev_n", "isp_pup", "isp_pdn", "mfrr_up", "mfrr_dn"):
+        for c in ("ctrl", "isp_ctrl", "dev", "res_dev", "dev_n", "res_dev_n", "isp_pup", "isp_pdn", "mfrr_up", "mfrr_dn",
+                  "load_act", "isp_load", "load_dev_n"):
             out[c] = k[c]
         out["p_short"] = self.clf.predict_proba(X)[:, 1]  # P(imbalance > DAM) = σύστημα «κοντό»
         P = np.sort(np.column_stack([self.reg[q].predict(X) for q in (0.1, 0.5, 0.9)]), axis=1)
@@ -182,6 +195,13 @@ def _num(v) -> str:
     return "–" if v is None or pd.isna(v) else f"{v:.0f}"
 
 
+def load_pct(dev, base) -> str:
+    """Απόκλιση φορτίου σε % της πρόβλεψης ISP (π.χ. «+2,1%»)."""
+    if dev is None or base is None or pd.isna(dev) or pd.isna(base) or base == 0:
+        return "–"
+    return f"{100 * dev / base:+.1f}%".replace(".", ",")
+
+
 def isp_prices(up, dn) -> str:
     """«Up / Down (μέσο)» με τις οριακές τιμές ενέργειας του ISP (€/MWh)."""
     if pd.isna(up) and pd.isna(dn):
@@ -196,6 +216,7 @@ def to_html(out: pd.DataFrame, day, trained_through) -> str:
         dam=("dam", "mean"), dev=("dev_n", "mean"), res_dev=("res_dev_n", "mean"), p_short=("p_short", "mean"),
         q10=("imb_q10", "mean"), q50=("imb_q50", "mean"), q90=("imb_q90", "mean"),
         actual=("imbalance_actual", "mean"), n=("dev", "size"),
+        ld=("load_dev_n", "mean"), il=("isp_load", "mean"),
         pup=("isp_pup", "mean"), pdn=("isp_pdn", "mean"), mup=("mfrr_up", "mean"), mdn=("mfrr_dn", "mean"))
     rows = []
     for t, r in h.iterrows():
@@ -206,6 +227,7 @@ def to_html(out: pd.DataFrame, day, trained_through) -> str:
             f"<td style='padding:3px 8px;text-align:right'>{r.dam:.1f}</td>"
             f"<td style='padding:3px 8px;text-align:right'>{r.dev:+.0f}</td>"
             f"<td style='padding:3px 8px;text-align:right'>{r.res_dev:+.0f}</td>"
+            f"<td style='padding:3px 8px;text-align:right'>{load_pct(r.ld, r.il)}</td>"
             f"<td style='padding:3px 8px;background:{bg}'>{st}</td>"
             f"<td style='padding:3px 8px;background:{direction_label(r.p_short)[1]}'>{direction_label(r.p_short)[0]}</td>"
             f"<td style='padding:3px 8px;text-align:right;font-weight:bold'>{r.q50:.0f}</td>"
@@ -215,7 +237,8 @@ def to_html(out: pd.DataFrame, day, trained_through) -> str:
             f"<td style='padding:3px 8px;text-align:right'>{_num(r.mup)} / {_num(r.mdn)}</td>"
             f"<td style='padding:3px 8px;text-align:right;color:#888'>{int(r.n)}/4</td></tr>")
     th = "".join(f"<th style='padding:4px 8px;border-bottom:2px solid #555'>{html.escape(c)}</th>" for c in [
-        "Ώρα CET", "DAM", "Μονάδες: σήμερα vs ISP (MW)*", "ΑΠΕ: σήμερα vs ISP (MW)*", "Σύστημα", "Imbalance vs DAM (πιθανότητα)",
+        "Ώρα CET", "DAM", "Μονάδες: σήμερα vs ISP (MW)*", "ΑΠΕ: σήμερα vs ISP (MW)*", "Φορτίο: σήμερα vs πρόβλεψη ISP*",
+        "Σύστημα", "Imbalance vs DAM (πιθανότητα)",
         "Imbalance (εκτίμηση)", "εύρος q10–q90", "Πραγματικό", "ISP Price Up / Down (μέσο)", "mFRR ENTSO-E Up / Down",
         "15λεπτα"])
     last = out.index.max().tz_convert(TZ)
@@ -232,8 +255,13 @@ def to_html(out: pd.DataFrame, day, trained_through) -> str:
 «Μονάδες»: ελεγχόμενη παραγωγή (λιγνίτης, αέριο, υδροηλεκτρικά) μείον το
 πρόγραμμα του ISP. Θετικό = ο ΑΔΜΗΕ ζήτησε περισσότερη ενέργεια (σύστημα κοντό → imbalance συνήθως πάνω από τη DAM).
 Αρνητικό = λιγότερη (σύστημα μακρύ → imbalance συνήθως κάτω, έως το κατώτατο όριο). «ΑΠΕ»: πραγματικές ΑΠΕ
-μείον πρόγραμμα αγοράς ΑΠΕ του ISP (διαθέσιμη ΑΠΕ μείον το πλεόνασμα που προβλέπεται να περικοπεί· αρνητικό = λιγότερες ΑΠΕ, συχνή αιτία ενεργοποίησης προς τα πάνω). Έλεγχος εκτός εκπαίδευσης:
-σωστή κατεύθυνση 80%, σφάλμα 80 έναντι 105 €/MWh της DAM.<br>
+μείον πρόγραμμα αγοράς ΑΠΕ του ISP (διαθέσιμη ΑΠΕ μείον το πλεόνασμα που προβλέπεται να περικοπεί· αρνητικό = λιγότερες ΑΠΕ, συχνή αιτία ενεργοποίησης προς τα πάνω).
+«Φορτίο»: πραγματικό συνολικό φορτίο (όπως το δηλώνει ο ΑΔΜΗΕ στο ENTSO-E, ~30' καθυστέρηση) σε σύγκριση με την πρόβλεψη
+φορτίου του τελευταίου ISP, σε % (+ = περισσότερο φορτίο από την πρόβλεψη → σύστημα πιο κοντό· − = λιγότερο → πιο μακρύ).
+Τα αρχεία SCADA του ΑΔΜΗΕ δίνουν φορτίο μεταφοράς (χωρίς ΦΒ διανομής) και μόνο την επόμενη ημέρα, γι' αυτό δεν συγκρίνονται
+με το ISP. Και εδώ αφαιρείται η συνηθισμένη διαφορά της ίδιας ώρας (το μεσημέρι το πραγματικό βγαίνει κατά κανόνα ~250 MW κάτω
+από το ISP, το βράδυ ~150 MW πάνω). Η εκτίμηση του συστήματος περιλαμβάνει μονάδες, ΑΠΕ και φορτίο. Έλεγχος εκτός εκπαίδευσης:
+σωστή κατεύθυνση 81% (80% χωρίς το φορτίο), σφάλμα 80 έναντι 105 €/MWh της DAM.<br>
 «ISP Price Up / Down (μέσο)»: οριακές τιμές ενέργειας προς τα πάνω/κάτω του τελευταίου ISP results και ο μέσος όρος τους
 (ωριαίος μέσος των 15λέπτων). «mFRR ENTSO-E Up / Down»: πραγματικές τιμές ενεργοποίησης mFRR της Ελλάδας (Balancing
 Market Results, ENTSO-E), μέσος όρος των 15λέπτων με ενεργοποίηση· «–» = καμία ενεργοποίηση σε αυτή την κατεύθυνση.</p></div>"""

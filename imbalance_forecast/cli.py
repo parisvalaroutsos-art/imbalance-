@@ -167,10 +167,11 @@ def main(argv=None):
         if a.fetch:
             from .admie import fetch_admie
             from .enex import fetch_enex
-            from .entsoe import fetch_generation, fetch_mfrr_prices
+            from .entsoe import fetch_generation, fetch_load, fetch_mfrr_prices
 
             prev, nxt = (d - pd.Timedelta(days=1)).date(), (d + pd.Timedelta(days=1)).date()
             fetch_generation(prev, nxt)
+            fetch_load(prev, nxt)
             fetch_mfrr_prices(prev, nxt)
             fetch_admie(prev, d.date(), only=["isp1", "isp2", "isp3", "imbabe"], sleep=0.4)
             fetch_enex(prev, d.date(), "data/prices.csv", "data/raw/enex", sleep=0.4)
@@ -179,8 +180,8 @@ def main(argv=None):
             print(f"Δεν υπάρχουν ακόμα δεδομένα ENTSO-E για {d.date()}.")
             return
         loc = out.index.tz_convert("Europe/Berlin")
-        h = out.groupby(loc.floor("h"))[["dam", "dev_n", "res_dev_n", "p_short", "imb_q10", "imb_q50", "imb_q90",
-                                         "imbalance_actual"]].mean().round(2)
+        h = out.groupby(loc.floor("h"))[["dam", "dev_n", "res_dev_n", "load_dev_n", "p_short", "imb_q10", "imb_q50",
+                                         "imb_q90", "imbalance_actual"]].mean().round(2)
         h.index = h.index.strftime("%H:%M")
         h.index.name = "ώρα CET"
         print(h.to_string())
@@ -193,7 +194,7 @@ def main(argv=None):
             page = rt_html(rt, last_s, rt_trained) + "<hr style='margin:16px 0'>" + page
             print("Πρόβλεψη επόμενων 3 ωρών:")
             print(rt.assign(t=pd.DatetimeIndex(rt["t"]).tz_convert("Europe/Berlin").strftime("%H:%M"))[
-                ["t", "dam_t", "p_short", "imb_q10", "imb_q50", "imb_q90"]].round(2).to_string(index=False))
+                ["t", "dam_t", "p_short", "imb_q10", "imb_q50", "imb_q90", "load_dev_hat"]].round(2).to_string(index=False))
         if a.html:
             Path(a.html).write_text(page, encoding="utf-8")
             print(f"Αποθηκεύτηκε: {a.html}")
@@ -206,11 +207,12 @@ def main(argv=None):
         if a.fetch:
             from .admie import fetch_admie
             from .enex import fetch_enex
-            from .entsoe import fetch_generation, fetch_mfrr_prices
+            from .entsoe import fetch_generation, fetch_load, fetch_mfrr_prices
 
             today = pd.Timestamp.now(tz="Europe/Berlin").normalize().tz_localize(None)
             prev, nxt = (today - pd.Timedelta(days=1)).date(), (today + pd.Timedelta(days=1)).date()
             fetch_generation(prev, nxt)
+            fetch_load(prev, nxt)
             fetch_mfrr_prices(prev, nxt)
             fetch_admie(prev, nxt, only=["isp1", "isp2", "isp3"], sleep=0.4)
             fetch_enex(prev, nxt, "data/prices.csv", "data/raw/enex", sleep=0.4)

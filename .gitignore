@@ -10,4 +10,5 @@ data/*
 !data/admie_extra.csv
 !data/entsoe_gen.csv
 !data/entsoe_mfrr.csv
+!data/entsoe_load.csv
 reports/
