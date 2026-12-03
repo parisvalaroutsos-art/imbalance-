@@ -20,10 +20,11 @@ Gas day: 07:00 έως 07:00 ώρα Ελλάδας (Europe/Athens).
   weather    κατεβάζει ιστορικό προβλέψεων θερμοκρασίας Open-Meteo -> gas_data/weather_hist.csv
   backtest   backtest χωρίς διαρροή πληροφορίας -> gas_data/backtest.csv και backtest_report.md
   forecast   πρόβλεψη για σήμερα (intraday) και αύριο -> gas_data/forecast_YYYY-MM-DD.csv/.html
-  daily      download + build + weather + forecast (+ email αν έχουν οριστεί οι μεταβλητές GAS_SMTP_*)
+  daily      download + build + weather + forecast (+ email αν έχουν οριστεί οι ρυθμίσεις SMTP_*)
   selftest   έλεγχος του μοντέλου/backtest με συνθετικά δεδομένα (χωρίς δίκτυο)
 
-Εγκατάσταση:  pip install pandas numpy scikit-learn openpyxl xlrd
+Spyder: άλλαξε τη μεταβλητή RUN παρακάτω και πάτα F5. Από γραμμή εντολών: python gas_citygates.py <εντολή>
+Εγκατάσταση (Anaconda Prompt):  pip install pandas numpy scikit-learn openpyxl xlrd
 """
 from __future__ import annotations
 
@@ -51,7 +52,26 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 # ----------------------------------------------------------------------------------------------
 # Ρυθμίσεις
 # ----------------------------------------------------------------------------------------------
-DATA = Path(os.environ.get("GAS_DATA_DIR", Path(__file__).resolve().parent.parent / "gas_data"))
+# ======== ΓΙΑ SPYDER: διάλεξε τι θα τρέξει με F5 ========
+# "selftest" | "discover" | "download" | "points" | "build" | "weather" | "backtest" | "forecast" | "daily"
+RUN = "selftest"
+EXTRA_DISCOVER_URLS: list[str] = []  # σελίδες desfa.gr με τα αρχεία ροών, αν το discover δεν τις βρει μόνο του
+
+# Email (για RUN = "daily" ή "forecast"). Για Gmail: SMTP_HOST = "smtp.gmail.com" και App Password
+# (Λογαριασμός Google -> Ασφάλεια -> Κωδικοί πρόσβασης εφαρμογών), όχι ο κανονικός κωδικός.
+SMTP_HOST = os.environ.get("GAS_SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("GAS_SMTP_PORT", "465"))
+SMTP_USER = os.environ.get("GAS_SMTP_USER", "")
+SMTP_PASS = os.environ.get("GAS_SMTP_PASS", "")  # καλύτερα ως μεταβλητή περιβάλλοντος παρά γραμμένο εδώ
+MAIL_TO = os.environ.get("GAS_MAIL_TO", "")      # πολλοί παραλήπτες: χωρισμένοι με κόμμα
+# =========================================================
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # εκτέλεση κελιού στην κονσόλα του Spyder
+    _HERE = Path.cwd()
+# Τα δεδομένα αποθηκεύονται στον φάκελο gas_data δίπλα στο script.
+DATA = Path(os.environ.get("GAS_DATA_DIR", _HERE / "gas_data"))
 RAW = DATA / "desfa_raw"
 TZ = "Europe/Athens"
 GAS_DAY_START_HOUR = 7
@@ -177,7 +197,7 @@ class _Links(HTMLParser):
 
 def cmd_discover(args):
     DATA.mkdir(parents=True, exist_ok=True)
-    start = list(args.url or []) + DESFA_START_URLS
+    start = list(args.url or []) + EXTRA_DISCOVER_URLS + DESFA_START_URLS
     seen, queue, files = set(), [(u, 0) for u in start], {}
     while queue and len(seen) < args.max_pages:
         url, depth = queue.pop(0)
@@ -647,14 +667,14 @@ def to_html(fc: pd.DataFrame, issued: pd.Timestamp) -> str:
 
 
 def send_email(subject: str, body_html: str):
-    host, user, pw, to = (os.environ.get(k) for k in ("GAS_SMTP_HOST", "GAS_SMTP_USER", "GAS_SMTP_PASS", "GAS_MAIL_TO"))
+    host, user, pw, to = SMTP_HOST, SMTP_USER, SMTP_PASS, MAIL_TO
     if not all((host, user, pw, to)):
-        print("  (χωρίς email: δεν έχουν οριστεί GAS_SMTP_HOST/GAS_SMTP_USER/GAS_SMTP_PASS/GAS_MAIL_TO)")
+        print("  (χωρίς email: συμπλήρωσε SMTP_HOST/SMTP_USER/SMTP_PASS/MAIL_TO στην αρχή του script)")
         return
     msg = MIMEMultipart("alternative")
     msg["Subject"], msg["From"], msg["To"] = subject, user, to
     msg.attach(MIMEText(body_html, "html", "utf-8"))
-    with smtplib.SMTP_SSL(host, int(os.environ.get("GAS_SMTP_PORT", "465"))) as s:
+    with smtplib.SMTP_SSL(host, SMTP_PORT) as s:
         s.login(user, pw)
         s.sendmail(user, [x.strip() for x in to.split(",")], msg.as_string())
     print(f"  email -> {to}")
@@ -758,6 +778,9 @@ def main(argv=None):
     p.add_argument("--email", action="store_true")
     sub.add_parser("daily")
     sub.add_parser("selftest")
+    if argv is None and len(sys.argv) <= 1:  # Spyder (F5) ή διπλό κλικ: χωρίς ορίσματα -> RUN
+        argv = [RUN]
+        print(f"Εκτέλεση: {RUN}  (άλλαξε τη μεταβλητή RUN στην αρχή του script)")
     args = ap.parse_args(argv)
     {"discover": cmd_discover, "download": cmd_download, "points": cmd_points, "build": cmd_build,
      "weather": cmd_weather, "backtest": cmd_backtest, "forecast": cmd_forecast, "daily": cmd_daily,
