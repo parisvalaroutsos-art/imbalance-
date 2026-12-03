@@ -11,3 +11,4 @@ data/*
 !data/entsoe_gen.csv
 !data/entsoe_mfrr.csv
 reports/
+gas_data/
