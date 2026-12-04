@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 
-from .nowcast import GBM, TZ, build_frame, direction_label, isp_prices, load_pct, suggestion
+from .nowcast import GBM, TZ, build_frame, direction_label, isp_prices, load_pct, suggestion, volt_pct, VOLT_NOTE
 
 H = 16  # ορίζοντες (15λεπτα): 4 ώρες (ώρα Ελλάδας = CET+1, ώστε να καλύπτεται και η επόμενη ώρα στην Ελλάδα)
 FEATURES = ["k", "dist", "hour_t", "qh_t", "dam_t", "ida_m_dam_t", "isp_stab_t", "isp_act_t", "isp_ctrl_t",
@@ -206,13 +206,14 @@ def to_html(out: pd.DataFrame, last_s, trained) -> str:
                     f"<td style='padding:3px 8px;text-align:right'>{r.dam_t:.1f}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{ida}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{load_pct(r.get('load_dev_hat'), r.get('isp_load_t'))}</td>"
+                    f"<td style='padding:3px 8px;text-align:right'>{volt_pct(r.get('load_dev_hat'), r.get('isp_load_t'), t.hour)}</td>"
                     f"<td style='padding:3px 8px;background:{bg}'>{st}</td>"
                     f"<td style='padding:3px 8px;text-align:right;font-weight:bold'>{r.imb_q50:.0f}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{r.imb_q10:.0f} – {r.imb_q90:.0f}</td>"
                     f"<td style='padding:3px 8px;text-align:right'>{isp_prices(r.get('pup_t'), r.get('pdn_t'))}</td>"
                     f"<td style='padding:3px 8px;font-weight:bold;background:{sbg}'>{sg}</td></tr>")
     th = "".join(f"<th style='padding:4px 8px;border-bottom:2px solid #555'>{c}</th>" for c in
-                 ["15λεπτο CET", "DAM", "Τελευταία IDA", "Φορτίο: εκτίμηση vs πρόβλεψη ISP", "Imbalance vs DAM (πιθανότητα)", "Imbalance (πρόβλεψη)", "εύρος q10–q90",
+                 ["15λεπτο CET", "DAM", "Τελευταία IDA", "Φορτίο: εκτίμηση vs πρόβλεψη ISP", "Εκτίμηση ανά τάση LV / MV", "Imbalance vs DAM (πιθανότητα)", "Imbalance (πρόβλεψη)", "εύρος q10–q90",
                   "ISP Price Up / Down (μέσο)", "Προτεινόμενη ενέργεια (προμηθευτής)"])
     ls = pd.Timestamp(last_s).tz_convert(TZ)
     return f"""<div style="font-family:Arial,sans-serif;font-size:13px">
@@ -227,7 +228,7 @@ imbalance vs DAM ανά ώρα πρόβλεψης 74% / 71% / 69% / 68% (1η / 2
 δηλώνει ο ΑΔΜΗΕ) σε σύγκριση με την πρόβλεψη του ISP· με αυτό η σωστή κατεύθυνση βελτιώθηκε κατά 0,4–1,0 μονάδα.
 «Φορτίο: εκτίμηση vs πρόβλεψη ISP»: πόσο % εκτιμάται ότι θα βγει το φορτίο πάνω (+, σύστημα πιο κοντό) ή κάτω (−, πιο μακρύ)
 από την πρόβλεψη του ISP, χωρίς τη συνηθισμένη διαφορά της ίδιας ώρας. Backtest: σφάλμα 1,2% / 1,5% / 1,7% / 1,9% στην
-1η–4η ώρα, έναντι 2,2% της πρόβλεψης ISP· σωστό πρόσημο 80% / 76% / 73% / 70%. «ISP Price Up / Down (μέσο)»: οριακές τιμές ενέργειας του
+1η–4η ώρα, έναντι 2,2% της πρόβλεψης ISP· σωστό πρόσημο 80% / 76% / 73% / 70%. {VOLT_NOTE} «ISP Price Up / Down (μέσο)»: οριακές τιμές ενέργειας του
 τελευταίου δημοσιευμένου ISP results για το 15λεπτο και ο μέσος όρος τους. «Προτεινόμενη ενέργεια»: ▲ Συμπλήρωσε
 100% (↑ ≥ 60%· αν το ISP έχει ευστάθεια στο 15λεπτο: ουδέτερα, ή 50% όταν το q90 ≥ DAM + 250)· ▼ Μείωσε μόνο αν ↓ ≥ 60% και το υψηλό σενάριο q90 δεν ξεπερνά τη DAM + 100 (κίνδυνος spike)· αλλιώς ■ Ουδέτερα
 (αγορά ακριβώς της πρόβλεψης φορτίου). Διόρθωση θέσης στο XBID, έως 5–10% του φορτίου. Στην πρόβλεψη 4 ωρών η πλήρης θέση είχε στο backtest καλύτερη σχέση απόδοσης/ρίσκου από τη μισή, γι' αυτό εδώ δεν κλιμακώνεται.</p></div>"""

@@ -202,6 +202,28 @@ def load_pct(dev, base) -> str:
     return f"{100 * dev / base:+.1f}%".replace(".", ",")
 
 
+# Πόσο % αλλάζει η χαμηλή (LV) / μέση (MV) τάση για κάθε +1% απόκλιση του συνολικού φορτίου από το ISP, ανά ζώνη ωρών CET.
+# Από τα δεδομένα κατανάλωσης ΑΔΜΗΕ ανά επίπεδο τάσης 09–11/2026 (απόκλιση από το προφίλ των 3 προηγούμενων εβδομάδων).
+# Η υψηλή τάση (HV) δεν ακολουθεί την απόκλιση του συστήματος (συντελεστής ~0).
+VOLT_COEF = ((0, 6, 0.2, 0.4), (6, 10, 1.0, 0.4), (10, 16, 1.2, 0.6), (16, 24, 0.9, 0.1))
+
+VOLT_NOTE = ("«Εκτίμηση ανά τάση LV / MV»: πόσο % εκτιμάται ότι αποκλίνει η κατανάλωση χαμηλής (LV) και μέσης (MV) τάσης, με βάση "
+             "την απόκλιση του συνολικού φορτίου και τα δεδομένα ΑΔΜΗΕ ανά τάση 09–11/2026. Ανά +1% του συνόλου: LV +0,2% (00–06), "
+             "+1,0% (06–10), +1,2% (10–16), +0,9% (16–24)· MV +0,4% / +0,4% / +0,6% / +0,1%. Η υψηλή τάση (HV) δεν επηρεάζεται. "
+             "Επιμονή: στη LV η απόκλιση κρατάει σχεδόν ολόκληρη για 4 ώρες και συνήθως και την επόμενη μέρα· στη MV κρατάει 3–4 ώρες "
+             "(οι μικρές θετικές μισοσβήνουν σε 2–3 ώρες)· στη HV οι αποκλίσεις σβήνουν σε 1–2 ώρες. Συννεφιά το μεσημέρι ανεβάζει κυρίως "
+             "τη LV (~+130 MW ανά 1.000 MW λιγότερη ηλιακή).")
+
+
+def volt_pct(dev, base, hour) -> str:
+    """Εκτίμηση απόκλισης χαμηλής / μέσης τάσης (%) από την απόκλιση του συνολικού φορτίου, π.χ. «+2,4% / +1,2%»."""
+    if dev is None or base is None or pd.isna(dev) or pd.isna(base) or base == 0:
+        return "–"
+    pct = 100 * dev / base
+    lv, mv = next((a, b) for h0, h1, a, b in VOLT_COEF if h0 <= hour < h1)
+    return f"{lv * pct:+.1f}% / {mv * pct:+.1f}%".replace(".", ",")
+
+
 def isp_prices(up, dn) -> str:
     """«Up / Down (μέσο)» με τις οριακές τιμές ενέργειας του ISP (€/MWh)."""
     if pd.isna(up) and pd.isna(dn):
@@ -228,6 +250,7 @@ def to_html(out: pd.DataFrame, day, trained_through) -> str:
             f"<td style='padding:3px 8px;text-align:right'>{r.dev:+.0f}</td>"
             f"<td style='padding:3px 8px;text-align:right'>{r.res_dev:+.0f}</td>"
             f"<td style='padding:3px 8px;text-align:right'>{load_pct(r.ld, r.il)}</td>"
+            f"<td style='padding:3px 8px;text-align:right'>{volt_pct(r.ld, r.il, t.hour)}</td>"
             f"<td style='padding:3px 8px;background:{bg}'>{st}</td>"
             f"<td style='padding:3px 8px;background:{direction_label(r.p_short)[1]}'>{direction_label(r.p_short)[0]}</td>"
             f"<td style='padding:3px 8px;text-align:right;font-weight:bold'>{r.q50:.0f}</td>"
@@ -238,7 +261,7 @@ def to_html(out: pd.DataFrame, day, trained_through) -> str:
             f"<td style='padding:3px 8px;text-align:right;color:#888'>{int(r.n)}/4</td></tr>")
     th = "".join(f"<th style='padding:4px 8px;border-bottom:2px solid #555'>{html.escape(c)}</th>" for c in [
         "Ώρα CET", "DAM", "Μονάδες: σήμερα vs ISP (MW)*", "ΑΠΕ: σήμερα vs ISP (MW)*", "Φορτίο: σήμερα vs πρόβλεψη ISP*",
-        "Σύστημα", "Imbalance vs DAM (πιθανότητα)",
+        "Εκτίμηση ανά τάση LV / MV", "Σύστημα", "Imbalance vs DAM (πιθανότητα)",
         "Imbalance (εκτίμηση)", "εύρος q10–q90", "Πραγματικό", "ISP Price Up / Down (μέσο)", "mFRR ENTSO-E Up / Down",
         "15λεπτα"])
     last = out.index.max().tz_convert(TZ)
@@ -262,6 +285,7 @@ def to_html(out: pd.DataFrame, day, trained_through) -> str:
 με το ISP. Και εδώ αφαιρείται η συνηθισμένη διαφορά της ίδιας ώρας (το μεσημέρι το πραγματικό βγαίνει κατά κανόνα ~250 MW κάτω
 από το ISP, το βράδυ ~150 MW πάνω). Η εκτίμηση του συστήματος περιλαμβάνει μονάδες, ΑΠΕ και φορτίο. Έλεγχος εκτός εκπαίδευσης:
 σωστή κατεύθυνση 81% (80% χωρίς το φορτίο), σφάλμα 80 έναντι 105 €/MWh της DAM.<br>
+{VOLT_NOTE}<br>
 «ISP Price Up / Down (μέσο)»: οριακές τιμές ενέργειας προς τα πάνω/κάτω του τελευταίου ISP results και ο μέσος όρος τους
 (ωριαίος μέσος των 15λέπτων). «mFRR ENTSO-E Up / Down»: πραγματικές τιμές ενεργοποίησης mFRR της Ελλάδας (Balancing
 Market Results, ENTSO-E), μέσος όρος των 15λέπτων με ενεργοποίηση· «–» = καμία ενεργοποίηση σε αυτή την κατεύθυνση.</p></div>"""
