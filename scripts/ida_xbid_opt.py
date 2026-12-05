@@ -85,9 +85,11 @@ def run(px, targets: list[tuple[str, pd.Series, str]], xbid_exec="vwap"):
         ok = tgt.notna() & price.notna()
         new = x_prev.where(~ok, tgt)
         delta = new - x_prev
-        if col == "xbid" and xbid_exec == "adverse":   # αγορά στο μέσο VWAP–max, πώληση στο μέσο VWAP–min
-            price = np.where(delta > 0, (px.xbid + px.xbid_max) / 2, (px.xbid + px.xbid_min) / 2)
-            price = pd.Series(price, index=px.index)
+        if xbid_exec == "adverse" and col in ("xbid", "ida3_or_xbid"):
+            # αγορά στο μέσο VWAP–max, πώληση στο μέσο VWAP–min (μόνο όπου εκτελείται στο XBID)
+            adv = pd.Series(np.where(delta > 0, (px.xbid + px.xbid_max) / 2, (px.xbid + px.xbid_min) / 2), index=px.index)
+            use = px["is_xbid"] if col == "ida3_or_xbid" else pd.Series(True, index=px.index)
+            price = price.where(~use, adv)
         p = (delta * (px.imbalance - price)).fillna(0) - delta.abs() * FEE
         parts[name] = p
         pl += p
@@ -99,7 +101,7 @@ def run(px, targets: list[tuple[str, pd.Series, str]], xbid_exec="vwap"):
 def summary(pl: pd.Series, vol: pd.Series) -> dict:
     loc = pl.index.tz_convert(TZ)
     day = pl.groupby(loc.normalize()).sum()
-    mon = pl.groupby(loc.to_period("M")).sum()
+    mon = pl.groupby(loc.strftime("%Y-%m")).sum()
     cum = day.cumsum()
     q = 1 / 4  # 1 MW για 15' = 0,25 MWh
     k = LOAD_MW * q                    # € για χαρτοφυλάκιο LOAD_MW
@@ -136,6 +138,7 @@ def main():
     t3 = stage_target(st["isp2"], "isp2")
     h = px.index.tz_convert(TZ).hour
     px["ida3_or_xbid"] = np.where(h >= 12, px.ida3, px.xbid)
+    px["is_xbid"] = (h < 12) | px.ida3.isna()
     px["ida3_or_xbid"] = px["ida3_or_xbid"].fillna(px.xbid)
 
     S = {

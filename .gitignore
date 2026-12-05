@@ -11,4 +11,5 @@ data/*
 !data/entsoe_gen.csv
 !data/entsoe_mfrr.csv
 !data/entsoe_load.csv
+!data/xbid.csv
 reports/

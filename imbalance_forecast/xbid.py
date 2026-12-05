@@ -3,8 +3,9 @@
 Πηγή: www.enexgroup.gr/web/guest/xbid-results -> ημερήσια αρχεία YYYYMMDD_EL-XBID_Results_EN_vNN.xlsx
 (ενότητα 5.16 του Κανονισμού). Κάθε γραμμή: πλευρά (Buy/Sell), τύπος συμμετέχοντα (ASSET_DESCR/
 CLASSIFICATION), προϊόν παράδοσης (DELIVERY_DATETIME, 15'/60'), VWAP, MIN_PRICE, MAX_PRICE, όγκος
-(TOTAL_TRADES, MWh). Κάθε συναλλαγή εμφανίζεται και στις δύο πλευρές, άρα για την αγορά συνολικά
-χρησιμοποιούνται μόνο οι γραμμές Buy.
+(TOTAL_TRADES, MWh). Μια εγχώρια συναλλαγή εμφανίζεται και στις δύο πλευρές, μια διασυνοριακή μόνο στη μία·
+το VWAP υπολογίζεται από όλες τις γραμμές (ο όγκος xbid_mwh είναι άρα «ελληνικές πλευρές», όχι καθαρός όγκος).
+Στην αλλαγή ώρας του Οκτωβρίου η διπλή ώρα 02:00–03:00 έρχεται ενωμένη· αντιστοιχίζεται στην πρώτη (CEST).
 
 Έξοδος (data/xbid.csv), ανά 15λεπτο παράδοσης σε CET: xbid_vwap, xbid_min, xbid_max, xbid_mwh.
 Οι ώρες του αρχείου είναι ώρα αγοράς (CET), όπως και τα αρχεία DAM/IDA (ελέγχεται στο check_tz).
@@ -59,9 +60,9 @@ def parse(data: bytes) -> pd.DataFrame:
 
 
 def aggregate(raw: pd.DataFrame) -> pd.DataFrame:
-    """Ανά 15λεπτο: VWAP (σταθμισμένο), min, max, όγκος — από τις γραμμές Buy. Ωριαία προϊόντα
+    """Ανά 15λεπτο: VWAP (σταθμισμένο), min, max, όγκος — από όλες τις γραμμές. Ωριαία προϊόντα
     απλώνονται στα 4 15λεπτα (με τον όγκο μοιρασμένο)."""
-    b = raw[raw["side"].str.strip().str.lower() == "buy"].copy()
+    b = raw.copy()  # και οι δύο πλευρές: οι διασυνοριακές συναλλαγές έχουν μόνο μία ελληνική πλευρά
     rows = []
     for _, r in b.iterrows():
         n = max(int(r["dur"]) // 15, 1)
@@ -75,7 +76,7 @@ def aggregate(raw: pd.DataFrame) -> pd.DataFrame:
                            xbid_max=("pmax", "max"))
     g["xbid_vwap"] = g["pv"] / g["xbid_mwh"].replace(0, np.nan)
     g = g.drop(columns="pv")
-    g.index = g.index.tz_localize(TZ, ambiguous="infer", nonexistent="shift_forward")
+    g.index = g.index.tz_localize(TZ, ambiguous=True, nonexistent="shift_forward")
     g.index.name = "timestamp"
     return g[["xbid_vwap", "xbid_min", "xbid_max", "xbid_mwh"]]
 
